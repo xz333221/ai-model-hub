@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Model Hub · 模型配置中心</title>
+  <link rel="stylesheet" href="/vendor/ai-model-form.css" />
+  <link rel="stylesheet" href="/assets/app.css" />
+  <script type="importmap">
+    { "imports": { "vue": "/vendor/vue.esm-browser.prod.js" } }
+  </script>
+</head>
+<body>
+  <div class="ambient"></div>
+  <div id="app">
+    <!-- 登录 -->
+    <section id="login" class="login-screen">
+      <div class="login-card">
+        <div class="brand-mark">◈</div>
+        <h1>AI Model Hub</h1>
+        <p>统一管理供应商、Token Plan 与中心访问密钥</p>
+        <form id="login-form">
+          <input id="admin-password" type="password" placeholder="管理密码" autocomplete="current-password" required />
+          <button type="submit" class="btn primary">进入控制台</button>
+        </form>
+        <div id="login-error" class="form-error"></div>
+      </div>
+    </section>
+
+    <!-- 主界面 -->
+    <main id="console" class="hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand-mark sm">◈</span>
+          <div>
+            <h1>AI Model Hub</h1>
+            <span class="subtitle">MODEL CONTROL PLANE</span>
+          </div>
+        </div>
+        <nav class="tabs" id="tabs">
+          <button class="tab active" data-view="models">模型矩阵</button>
+          <button class="tab" data-view="keys">访问密钥</button>
+          <button class="tab" data-view="logs">调用日志</button>
+          <button class="tab" data-view="docs">接入指南</button>
+        </nav>
+        <div class="topbar-right">
+          <button id="btn-sync-import" class="btn ghost sm" title="从 zen-gitsync 配置导入">同步本机</button>
+          <button id="btn-refresh" class="btn ghost sm">刷新</button>
+          <button id="btn-logout" class="btn ghost sm">退出</button>
+        </div>
+      </header>
+
+      <div class="stats" id="stats"></div>
+
+      <section id="view-models" class="view">
+        <div class="view-head">
+          <div>
+            <h2>模型矩阵</h2>
+            <p>集中管理所有供应商与 Token Plan，实时查看连通性与响应延迟</p>
+          </div>
+          <div class="view-actions">
+            <button id="btn-test-all" class="btn ghost">全部检测</button>
+            <button id="btn-add-model" class="btn primary">＋ 添加模型</button>
+          </div>
+        </div>
+        <div id="model-groups"></div>
+      </section>
+
+      <section id="view-keys" class="view hidden">
+        <div class="view-head">
+          <div>
+            <h2>访问密钥</h2>
+            <p>给其它设备或应用签发中心密钥；对方只需这把 Key 即可查目录、调模型，真实供应商凭据不会外泄</p>
+          </div>
+          <button id="btn-create-key" class="btn primary">＋ 新建密钥</button>
+        </div>
+        <div id="key-list" class="panel"></div>
+      </section>
+
+      <section id="view-logs" class="view hidden">
+        <div class="view-head">
+          <div>
+            <h2>调用日志</h2>
+            <p>每一次通过中心密钥发起的模型调用，含耗时与 token 用量</p>
+          </div>
+          <button id="btn-refresh-logs" class="btn ghost">刷新</button>
+        </div>
+        <div id="log-list" class="panel"></div>
+      </section>
+
+      <section id="view-docs" class="view hidden">
+        <div class="view-head">
+          <div>
+            <h2>接入指南</h2>
+            <p>任何应用只需一个 Base URL + 一把中心密钥</p>
+          </div>
+        </div>
+        <div class="docs-grid">
+          <div class="panel doc-card">
+            <h3>OpenAI 兼容调用</h3>
+            <pre><code>curl https://ai.flowdash.cn/v1/chat/completions \
+  -H "Authorization: Bearer ak_你的中心密钥" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"模型名","messages":[{"role":"user","content":"你好"}]}'</code></pre>
+          </div>
+          <div class="panel doc-card">
+            <h3>查询可用模型 / 供应商</h3>
+            <pre><code>GET  /v1/models
+GET  /v1/providers
+GET  /v1/models/{model_id}</code></pre>
+            <p class="muted">全部接口使用 <code>Authorization: Bearer ak_...</code> 鉴权。</p>
+          </div>
+          <div class="panel doc-card">
+            <h3>在 zen-gitsync 中使用</h3>
+            <p>设置 → AI 模型配置 → 添加模型：</p>
+            <pre><code>接口地址: https://ai.flowdash.cn/v1
+API Key:   ak_你的中心密钥
+模型:      从 /v1/models 中选择</code></pre>
+            <p class="muted">这样这台设备不用再保存任何供应商真实 Key。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 添加/编辑模型弹窗（复用 ai-model-form 的 AddModelForm） -->
+    <div id="modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <span id="modal-title">添加模型</span>
+          <button id="modal-close" class="icon-btn">✕</button>
+        </div>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+    <div id="toast" class="toast hidden"></div>
+  </div>
+  <script type="module" src="/assets/app.mjs"></script>
+</body>
+</html>
