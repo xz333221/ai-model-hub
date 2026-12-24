@@ -353,7 +353,7 @@ if (isMain) {
     writeFileSync(envPath, `HUB_ADMIN_PASSWORD_HASH=${adminHash}\nHUB_INITIAL_PASSWORD=${password}\n`, { mode: 0o600 })
     console.log(`首次启动，管理密码已写入 ${envPath}（请妥善保存）`)
   }
-  const port = Number(process.env.PORT || 8789)
+  const port = Number(process.env.PORT || 8790)
   const { app } = createApp({ adminPasswordHash: adminHash })
   app.listen(port, '127.0.0.1', () => {
     console.log(`ai-model-hub listening on http://127.0.0.1:${port}`)
