@@ -8,6 +8,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { openDb, hashKey, hashPassword, verifyPassword, generateClientKey, newId, modelFromRow } from './db.mjs'
 import { createHubStore } from './store.mjs'
 import { probeModel } from './probe.mjs'
+import { getClientIp, ipMatchesRule, isLoopback, normalizeIp, parseRule } from './ipWhitelist.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -20,6 +21,38 @@ export function createApp(options = {}) {
   app.use(express.json({ limit: '16mb' }))
 
   const now = () => new Date().toISOString()
+
+  // ===== IP 白名单 =====
+  // 开启后：/api/* 与 /v1/* 只放行白名单内的 IP；本机回环（127.0.0.1 / ::1）始终放行，
+  // 避免把自己锁死（服务器本机 curl / 保活探活仍可用）。
+  function isWhitelistEnabled() {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'ip_whitelist_enabled'").get()
+    return row?.value === '1'
+  }
+  function setWhitelistEnabled(enabled) {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('ip_whitelist_enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(enabled ? '1' : '0')
+  }
+  function listWhitelist() {
+    return db.prepare('SELECT id, rule, note, created_at FROM ip_whitelist ORDER BY created_at ASC').all()
+  }
+  function isIpAllowed(ip) {
+    if (!isWhitelistEnabled()) return true
+    if (isLoopback(ip)) return true
+    return listWhitelist().some(entry => ipMatchesRule(ip, entry.rule))
+  }
+
+  // 先过白名单再进任何业务路由（包括管理端登录与对外 API）
+  app.use((req, res, next) => {
+    if (!isWhitelistEnabled()) return next()
+    if (!req.path.startsWith('/api/') && !req.path.startsWith('/v1/')) return next()
+    const ip = getClientIp(req)
+    if (isIpAllowed(ip)) return next()
+    if (req.path.startsWith('/v1/')) {
+      return res.status(403).json({ error: { message: `IP ${ip} 不在白名单内`, type: 'ip_not_allowed' } })
+    }
+    return res.status(403).json({ message: `IP ${ip} 不在白名单内` })
+  })
 
   // 管理端会话令牌（内存态，重启后需重新登录）
   let sessionToken = generateClientKey().raw
@@ -45,7 +78,7 @@ export function createApp(options = {}) {
     if (!row) return res.status(401).json({ error: { message: '中心 API Key 无效或已禁用', type: 'authentication_error' } })
     req.client = row
     db.prepare('UPDATE client_keys SET last_used_at = ?, last_used_ip = ? WHERE id = ?')
-      .run(now(), req.ip || '', row.id)
+      .run(now(), getClientIp(req), row.id)
     next()
   }
 
@@ -240,6 +273,54 @@ export function createApp(options = {}) {
   })
   adminRouter.post('/hub/sync/export', async (_req, res) => {
     try { res.json(await store.exportToZenConfig()) } catch (e) { res.status(500).json({ message: e.message }) }
+  })
+
+  // ===== 管理端：IP 白名单 =====
+  adminRouter.get('/hub/ip-whitelist', (req, res) => {
+    res.json({
+      enabled: isWhitelistEnabled(),
+      entries: listWhitelist(),
+      currentIp: getClientIp(req),
+    })
+  })
+  adminRouter.post('/hub/ip-whitelist', (req, res) => {
+    const raw = String(req.body?.rule || '').trim()
+    const parsed = parseRule(raw)
+    if (!parsed) return res.status(400).json({ message: 'IP 或 CIDR 格式不正确（示例：1.2.3.4 或 1.2.3.0/24）' })
+    const note = String(req.body?.note || '').trim().slice(0, 80)
+    const existing = db.prepare('SELECT id FROM ip_whitelist WHERE rule = ?').get(parsed.text)
+    if (existing) return res.status(409).json({ message: '该规则已存在' })
+    const id = newId('ip')
+    db.prepare('INSERT INTO ip_whitelist (id, rule, note, created_at) VALUES (?, ?, ?, ?)')
+      .run(id, parsed.text, note, now())
+    res.status(201).json({ id, rule: parsed.text, note })
+  })
+  adminRouter.delete('/hub/ip-whitelist/:id', (req, res) => {
+    db.prepare('DELETE FROM ip_whitelist WHERE id = ?').run(req.params.id)
+    res.json({ ok: true })
+  })
+  adminRouter.post('/hub/ip-whitelist/toggle', (req, res) => {
+    const enabled = Boolean(req.body?.enabled)
+    if (enabled) {
+      const ip = getClientIp(req)
+      const entries = listWhitelist()
+      if (!isLoopback(ip) && !entries.some(e => ipMatchesRule(ip, e.rule))) {
+        return res.status(400).json({ message: `开启前请先把当前 IP（${ip}）加入白名单，否则会把自己挡在外面` })
+      }
+    }
+    setWhitelistEnabled(enabled)
+    res.json({ ok: true, enabled })
+  })
+  adminRouter.post('/hub/ip-whitelist/current', (req, res) => {
+    const ip = getClientIp(req)
+    const rule = normalizeIp(ip)
+    if (!rule) return res.status(400).json({ message: '无法识别当前 IP' })
+    const existing = db.prepare('SELECT id FROM ip_whitelist WHERE rule = ?').get(rule)
+    if (existing) return res.json({ ok: true, id: existing.id, rule, existed: true })
+    const id = newId('ip')
+    db.prepare('INSERT INTO ip_whitelist (id, rule, note, created_at) VALUES (?, ?, ?, ?)')
+      .run(id, rule, '当前访问 IP', now())
+    res.status(201).json({ ok: true, id, rule })
   })
 
   app.use('/api', adminRouter)

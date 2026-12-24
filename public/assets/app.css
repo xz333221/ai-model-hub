@@ -166,6 +166,22 @@ body {
 .card-actions { display: flex; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .card-actions .btn { flex: 1; }
 
+/* ===== IP 白名单 ===== */
+.ip-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14px; margin-bottom: 14px; }
+.ip-current, .ip-add { padding: 20px 22px; }
+.ip-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
+.ip-value { font-size: 26px; font-weight: 700; letter-spacing: -.5px; margin: 8px 0 4px; color: var(--accent-2); font-variant-numeric: tabular-nums; word-break: break-all; }
+.ip-hint { font-size: 12px; color: var(--text-dim); margin-top: 10px; line-height: 1.5; }
+.ip-current .btn { margin-top: 14px; }
+.ip-form { display: grid; grid-template-columns: 1.1fr 1fr auto; gap: 8px; margin-top: 10px; }
+.ip-form input {
+  height: 36px; padding: 0 12px; border-radius: 9px;
+  background: rgba(8,11,20,.7); border: 1px solid var(--border-strong); color: var(--text); outline: none; font-size: 13px;
+}
+.ip-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+.ip-toggle input { accent-color: var(--accent); }
+.ip-empty { padding: 34px 20px; text-align: center; color: var(--text-dim); font-size: 13px; }
+
 /* ===== Panels / tables ===== */
 .panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);

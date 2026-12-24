@@ -84,6 +84,13 @@ export function openDb(file) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS ip_whitelist (
+      id TEXT PRIMARY KEY,
+      rule TEXT NOT NULL UNIQUE,
+      note TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `)
   return db
 }

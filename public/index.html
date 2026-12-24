@@ -41,6 +41,7 @@
           <button class="tab active" data-view="models">模型矩阵</button>
           <button class="tab" data-view="keys">访问密钥</button>
           <button class="tab" data-view="logs">调用日志</button>
+          <button class="tab" data-view="ip">IP 白名单</button>
           <button class="tab" data-view="docs">接入指南</button>
         </nav>
         <div class="topbar-right">
@@ -86,6 +87,39 @@
           <button id="btn-refresh-logs" class="btn ghost">刷新</button>
         </div>
         <div id="log-list" class="panel"></div>
+      </section>
+
+      <section id="view-ip" class="view hidden">
+        <div class="view-head">
+          <div>
+            <h2>IP 白名单</h2>
+            <p>开启后只有白名单内的 IP 能访问管理端与模型 API；本机回环（127.0.0.1）始终放行，防止把自己锁在外面</p>
+          </div>
+          <div class="view-actions">
+            <label class="toggle ip-toggle">
+              <input type="checkbox" id="ip-whitelist-enabled" />
+              <span>启用 IP 白名单</span>
+            </label>
+          </div>
+        </div>
+        <div class="ip-grid">
+          <div class="panel ip-current">
+            <div class="ip-label">当前访问 IP</div>
+            <div class="ip-value" id="ip-current">—</div>
+            <div class="ip-hint">经转发机进入时由 X-Real-IP 识别真实客户端 IP</div>
+            <button id="btn-add-current-ip" class="btn ghost sm">＋ 把当前 IP 加入白名单</button>
+          </div>
+          <div class="panel ip-add">
+            <div class="ip-label">添加规则（支持单个 IP 或 CIDR 网段）</div>
+            <div class="ip-form">
+              <input id="ip-rule-input" type="text" placeholder="例如 1.2.3.4 或 192.168.3.0/24" autocomplete="off" />
+              <input id="ip-note-input" type="text" placeholder="备注（可选，如 家里宽带）" autocomplete="off" />
+              <button id="btn-add-ip-rule" class="btn primary sm">添加</button>
+            </div>
+            <div class="ip-hint">支持 IPv4 / IPv6 / CIDR；常用：家里公网 IP、局域网 192.168.3.0/24、ZeroTier 网段 172.27.0.0/16</div>
+          </div>
+        </div>
+        <div id="ip-rule-list" class="panel"></div>
       </section>
 
       <section id="view-docs" class="view hidden">

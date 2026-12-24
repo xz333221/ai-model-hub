@@ -7,6 +7,7 @@ let adminToken = sessionStorage.getItem('hub_admin_token') || ''
 let models = []
 let keys = []
 let logs = []
+let ipWhitelist = { enabled: false, entries: [], currentIp: '' }
 let currentView = 'models'
 let addForm = null
 
@@ -67,12 +68,13 @@ async function login(password) {
 }
 
 async function refreshAll() {
-  const [m, k, l] = await Promise.all([
-    api('/hub/models'), api('/hub/keys'), api('/hub/logs?limit=100'),
+  const [m, k, l, ip] = await Promise.all([
+    api('/hub/models'), api('/hub/keys'), api('/hub/logs?limit=100'), api('/hub/ip-whitelist'),
   ])
   models = m.models
   keys = k.keys
   logs = l.logs
+  ipWhitelist = ip
   render()
 }
 
@@ -81,6 +83,7 @@ function render() {
   renderModels()
   renderKeys()
   renderLogs()
+  renderIpWhitelist()
 }
 
 function renderStats() {
@@ -249,6 +252,41 @@ function renderLogs() {
     </table>` : '<div class="empty"><div class="big">📡</div>暂无调用记录</div>'
 }
 
+function renderIpWhitelist() {
+  $('#ip-whitelist-enabled').checked = Boolean(ipWhitelist.enabled)
+  $('#ip-current').textContent = ipWhitelist.currentIp || '—'
+  const entries = ipWhitelist.entries || []
+  $('#ip-rule-list').innerHTML = entries.length ? `
+    <table>
+      <thead><tr><th>IP / CIDR</th><th>备注</th><th>添加时间</th><th></th></tr></thead>
+      <tbody>${entries.map(e => `
+        <tr>
+          <td><code>${esc(e.rule)}</code></td>
+          <td class="muted">${esc(e.note || '—')}</td>
+          <td>${esc(String(e.created_at).slice(0, 19).replace('T', ' '))}</td>
+          <td style="text-align:right">
+            <button class="btn danger sm" data-act="delip" data-id="${esc(e.id)}">删除</button>
+          </td>
+        </tr>
+      `).join('')}</tbody>
+    </table>` : '<div class="ip-empty">还没有白名单规则，先点「把当前 IP 加入白名单」或手动添加</div>'
+  $('#ip-rule-list').querySelectorAll('[data-act="delip"]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('确定删除这条白名单规则？')) return
+      try {
+        await api(`/hub/ip-whitelist/${btn.dataset.id}`, { method: 'DELETE' })
+        await refreshAll(); toast('已删除', 'ok')
+      } catch (e) { toast(e.message, 'err') }
+    }
+  })
+}
+
+async function addIpRule(rule, note = '') {
+  await api('/hub/ip-whitelist', { method: 'POST', body: JSON.stringify({ rule, note }) })
+  await refreshAll()
+  toast('已添加白名单', 'ok')
+}
+
 // ===== Events =====
 $('#login-form').onsubmit = async (e) => {
   e.preventDefault()
@@ -283,6 +321,34 @@ $('#btn-test-all').onclick = async () => {
   }
   await refreshAll(); toast('检测完成', 'ok')
 }
+$('#ip-whitelist-enabled').onchange = async (e) => {
+  const enabled = e.target.checked
+  try {
+    await api('/hub/ip-whitelist/toggle', { method: 'POST', body: JSON.stringify({ enabled }) })
+    await refreshAll()
+    toast(enabled ? '已启用 IP 白名单' : '已关闭 IP 白名单', 'ok')
+  } catch (err) {
+    e.target.checked = !enabled
+    toast(err.message, 'err')
+  }
+}
+$('#btn-add-current-ip').onclick = async () => {
+  try {
+    const r = await api('/hub/ip-whitelist/current', { method: 'POST' })
+    await refreshAll()
+    toast(r.existed ? '当前 IP 已在白名单中' : `已添加 ${r.rule}`, 'ok')
+  } catch (e) { toast(e.message, 'err') }
+}
+$('#btn-add-ip-rule').onclick = async () => {
+  const rule = $('#ip-rule-input').value.trim()
+  if (!rule) return toast('请输入 IP 或 CIDR', 'err')
+  try {
+    await addIpRule(rule, $('#ip-note-input').value.trim())
+    $('#ip-rule-input').value = ''
+    $('#ip-note-input').value = ''
+  } catch (e) { toast(e.message, 'err') }
+}
+$('#ip-rule-input').onkeydown = (e) => { if (e.key === 'Enter') $('#btn-add-ip-rule').click() }
 $('#btn-sync-import').onclick = async () => {
   try {
     const r = await api('/hub/sync/import', { method: 'POST' })

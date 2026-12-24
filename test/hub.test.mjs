@@ -89,3 +89,87 @@ test('管理端登录、模型 CRUD、中心密钥与 OpenAI 兼容转发', asyn
     server.close(); upstream.close()
   }
 })
+
+test('IP 白名单：开启后只放行白名单内 IP，回环始终放行', async () => {
+  const { app, db } = createApp({ dbPath: ':memory:', adminPasswordHash: hashPassword('test-password'), zenConfigPath: 'C:/nonexistent/zen-config.json' })
+  const server = app.listen(0)
+  await once(server, 'listening')
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    const login = await (await fetch(`${base}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-password' }),
+    })).json()
+    const admin = { 'Content-Type': 'application/json', 'x-admin-token': login.token }
+    const key = await (await fetch(`${base}/api/hub/keys`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ name: 'ip-test' }),
+    })).json()
+
+    // 开启前：任何 IP 都能访问
+    const before = await fetch(`${base}/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}`, 'x-real-ip': '8.8.8.8' },
+    })
+    assert.equal(before.status, 200)
+
+    // 当前 IP 不在白名单时，拒绝开启（防止把自己锁外面）
+    const refuse = await fetch(`${base}/api/hub/ip-whitelist/toggle`, {
+      method: 'POST', headers: { ...admin, 'x-real-ip': '8.8.8.8' }, body: JSON.stringify({ enabled: true }),
+    })
+    assert.equal(refuse.status, 400)
+
+    // 添加 8.8.8.8 并开启
+    const add = await fetch(`${base}/api/hub/ip-whitelist`, {
+      method: 'POST', headers: { ...admin, 'x-real-ip': '8.8.8.8' }, body: JSON.stringify({ rule: '8.8.8.8', note: 'home' }),
+    })
+    assert.equal(add.status, 201)
+    const badRule = await fetch(`${base}/api/hub/ip-whitelist`, {
+      method: 'POST', headers: { ...admin, 'x-real-ip': '8.8.8.8' }, body: JSON.stringify({ rule: 'not-an-ip' }),
+    })
+    assert.equal(badRule.status, 400)
+    const toggle = await fetch(`${base}/api/hub/ip-whitelist/toggle`, {
+      method: 'POST', headers: { ...admin, 'x-real-ip': '8.8.8.8' }, body: JSON.stringify({ enabled: true }),
+    })
+    assert.equal(toggle.status, 200)
+
+    // 白名单内放行
+    const allowed = await fetch(`${base}/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}`, 'x-real-ip': '8.8.8.8' },
+    })
+    assert.equal(allowed.status, 200)
+
+    // 白名单外拦截（/v1 与管理端 /api 都拦）
+    const denied = await fetch(`${base}/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}`, 'x-real-ip': '9.9.9.9' },
+    })
+    assert.equal(denied.status, 403)
+    const deniedAdmin = await fetch(`${base}/api/hub/models`, {
+      headers: { ...admin, 'x-real-ip': '9.9.9.9' },
+    })
+    assert.equal(deniedAdmin.status, 403)
+
+    // 回环始终放行（不传 x-real-ip 时 socket 是 127.0.0.1）
+    const loopback = await fetch(`${base}/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}` },
+    })
+    assert.equal(loopback.status, 200)
+
+    // 关闭开关后恢复放行
+    const entries = await (await fetch(`${base}/api/hub/ip-whitelist`, { headers: { ...admin, 'x-real-ip': '8.8.8.8' } })).json()
+    assert.equal(entries.enabled, true)
+    assert.equal(entries.entries.length, 1)
+    const off = await fetch(`${base}/api/hub/ip-whitelist/toggle`, {
+      method: 'POST', headers: { ...admin, 'x-real-ip': '8.8.8.8' }, body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(off.status, 200)
+    // 删除规则（关闭后回环/任意 IP 都能管理）
+    const del = await fetch(`${base}/api/hub/ip-whitelist/${entries.entries[0].id}`, { method: 'DELETE', headers: admin })
+    assert.equal(del.status, 200)
+    const open = await fetch(`${base}/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}`, 'x-real-ip': '9.9.9.9' },
+    })
+    assert.equal(open.status, 200)
+    db.close()
+  } finally {
+    server.close()
+  }
+})
