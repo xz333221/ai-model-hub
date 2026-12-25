@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="hub-title">
+  <title id="hub-title">AI Model Hub — monochrome</title>
+  <g fill="none" stroke="currentColor" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M60 196 V62 L128 128 L196 62 V196"/>
+  </g>
+  <path fill="currentColor" d="M128 96 L160 128 L128 160 L96 128 Z"/>
+</svg>
