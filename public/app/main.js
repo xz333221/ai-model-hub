@@ -107,13 +107,13 @@ const App = defineComponent({
   },
   template: `
     <div v-if="!state.ready" class="boot">
-      <div class="boot-mark">◈</div>
+      <div class="boot-mark"><img src="/assets/logo.svg" alt="" width="54" height="54"/></div>
       <p class="dim">正在加载控制台…</p>
     </div>
 
     <div v-else-if="!state.loggedIn" class="login">
       <form class="login-card" @submit.prevent="login">
-        <div class="login-mark">◈</div>
+        <div class="login-mark"><img src="/assets/logo.svg" alt="" width="52" height="52"/></div>
         <h1>AI Model Hub</h1>
         <p class="dim">统一管理供应商、Token Plan 与中心访问密钥</p>
         <label class="hfield block">
@@ -128,7 +128,7 @@ const App = defineComponent({
     <div v-else class="shell">
       <aside class="side">
         <div class="brand">
-          <span class="brand-mark">◈</span>
+          <span class="brand-mark"><img src="/assets/logo.svg" alt="" width="38" height="38"/></span>
           <div>
             <strong>AI Model Hub</strong>
             <span class="dim small">MODEL CONTROL PLANE</span>
