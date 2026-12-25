@@ -28,12 +28,21 @@ export const ModelsView = defineComponent({
       return Array.from(set, ([endpoint, name]) => ({ endpoint, name }))
     })
 
+    // 是否探测过：新数据看 lastCheckedAt；老数据（迁移前）只有 lastLatencyMs
+    function isProbed(m) {
+      return m.lastLatencyMs != null || Boolean(m.lastCheckedAt)
+    }
+    function lastCheckedText(m) {
+      if (m.lastCheckedAt) return fmt.ago(m.lastCheckedAt)
+      return m.lastLatencyMs != null ? '已探测' : '未检测'
+    }
+
     const filtered = computed(() => state.models.filter(m => {
       if (providerFilter.value && m.endpoint !== providerFilter.value) return false
       if (planFilter.value && m.planId !== planFilter.value) return false
       if (statusFilter.value === 'ok' && !m.lastOk) return false
-      if (statusFilter.value === 'bad' && (m.lastOk || m.lastCheckedAt === '')) return false
-      if (statusFilter.value === 'idle' && m.lastCheckedAt !== '') return false
+      if (statusFilter.value === 'bad' && (m.lastOk || !isProbed(m))) return false
+      if (statusFilter.value === 'idle' && isProbed(m)) return false
       if (statusFilter.value === 'off' && m.enabled) return false
       if (!q.value.trim()) return true
       const needle = q.value.trim().toLowerCase()
@@ -172,7 +181,7 @@ export const ModelsView = defineComponent({
     return {
       q, providerFilter, statusFilter, planFilter, layout, providers, filtered, detail, probes,
       confirmDelete, showForm, editing, extra, busy, formComponent,
-      planName, openDetail, test, setDefault, toggleEnabled, remove, openCreate, openEdit,
+      planName, openDetail, test, setDefault, toggleEnabled, remove, openCreate, openEdit, lastCheckedText,
       onFormSaved, setLayout, fmt, providerGlyph, providerName, state,
     }
   },
@@ -243,7 +252,7 @@ export const ModelsView = defineComponent({
             <p v-if="m.lastError" class="err-line" :title="m.lastError">{{ m.lastError }}</p>
           </div>
           <div class="card-foot">
-            <span class="dim small">{{ m.lastCheckedAt ? fmt.ago(m.lastCheckedAt) : '未检测' }}</span>
+            <span class="dim small">{{ lastCheckedText(m) }}</span>
             <div class="row gap xs">
               <button class="hbtn ghost xs" @click="test(m)" :disabled="busy === m.id">测试</button>
               <button class="hbtn ghost xs" @click="openDetail(m)">详情</button>
@@ -270,7 +279,7 @@ export const ModelsView = defineComponent({
               <td class="dim">{{ m.planName || '—' }}</td>
               <td><StatusPill :ok="m.lastOk" :latency="m.lastLatencyMs" :testing="busy === m.id"/></td>
               <td class="num">{{ fmt.latency(m.lastLatencyMs) }}</td>
-              <td class="dim">{{ m.lastCheckedAt ? fmt.ago(m.lastCheckedAt) : '—' }}</td>
+              <td class="dim">{{ lastCheckedText(m) }}</td>
               <td class="right" @click.stop>
                 <button class="hbtn ghost xs" @click="test(m)">测试</button>
                 <button class="hbtn ghost xs" @click="openEdit(m)">编辑</button>

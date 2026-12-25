@@ -328,7 +328,7 @@ export function createHubStore(db, options = {}) {
     const topKeys = db.prepare(`SELECT client_key_name, COUNT(*) AS calls,
       COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens
       FROM call_logs WHERE created_at >= ? GROUP BY client_key_name ORDER BY calls DESC LIMIT 6`).all(since7d)
-    const failing = models.filter(m => m.lastCheckedAt && !m.lastOk)
+    const failing = models.filter(m => !m.lastOk && (m.lastCheckedAt || m.lastLatencyMs != null))
     const plans = listPlans()
     const soon = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().slice(0, 10)
     const expiringPlans = plans.filter(p => p.expiresAt && p.expiresAt <= soon)

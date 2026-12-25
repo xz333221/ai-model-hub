@@ -14,7 +14,7 @@ export const OverviewView = defineComponent({
       .filter(m => m.lastLatencyMs != null)
       .sort((a, b) => b.lastLatencyMs - a.lastLatencyMs)
       .slice(0, 5))
-    const untested = computed(() => models.value.filter(m => m.lastCheckedAt === '' && m.enabled))
+    const untested = computed(() => models.value.filter(m => m.enabled && !m.lastOk && m.lastLatencyMs == null && !m.lastCheckedAt))
     return { ov, models, healthy, slow, untested, fmt, providerName }
   },
   template: `
