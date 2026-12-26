@@ -32,6 +32,8 @@
 | GET | `/v1/models/{id}` | `models:read` | 单个模型详情 |
 | GET | `/v1/usage` | `models:read` | 该密钥的调用统计 |
 | POST | `/v1/chat/completions` | `chat:invoke` | 调用模型，支持 `stream: true`（SSE 逐块透传） |
+| POST | `/v1/messages` | `chat:invoke` | Anthropic Messages 协议兼容（Claude Code 等），支持 `stream: true` |
+| POST | `/v1/messages/count_tokens` | `chat:invoke` | 按字符粗略估算输入 token（不调上游） |
 | GET | `/health` | 公开 | 健康检查 |
 
 - 真实供应商 Key 永不出库，客户端只拿到中心密钥
@@ -49,6 +51,44 @@ npm test
 
 首次启动会在 `data/.env` 生成管理密码（`HUB_INITIAL_PASSWORD`），哈希存 `HUB_ADMIN_PASSWORD_HASH`；
 之后可在「安全」页改密码。数据在 `data/hub.sqlite`（Node 内置 `node:sqlite`，无需编译依赖）。
+
+## 接入 Claude Code / Anthropic 协议客户端
+
+中心在 `/v1/messages` 提供 Anthropic Messages 协议兼容层，把 Anthropic 请求翻译成上游的
+OpenAI `chat/completions`，再把响应（含 SSE 流与工具调用）翻译回 Anthropic 格式。
+
+- 端点：`POST https://ai.flowdash.cn/v1/messages`、`POST https://ai.flowdash.cn/v1/messages/count_tokens`
+- 鉴权：`Authorization: Bearer ak_...`（或 `x-api-key: ak_...`），需要 `chat:invoke` 权限
+- 模型名：直接填模型中心里的 model 名（如 `deepseek-v4-1-flash-261214`）；`claude-*` 开头的名字
+  找不到时会自动回落到默认启用模型，方便 Claude Code 的后台小任务
+
+支持的翻译范围：`system`（字符串或块数组）、`messages` 中的文本 / 图片（base64、url）/
+`tool_use` / `tool_result`（含 `is_error`）、`tools` / `tool_choice`、`max_tokens`、`temperature`、
+`top_p`、`stop_sequences`、`stream`；`thinking`、`metadata`、`top_k` 等字段会被忽略。流式输出按
+`message_start → content_block_* → message_delta → message_stop` 事件序列返回，上游错误统一转成
+Anthropic `{type:"error", error:{type, message}}` 形状。
+
+Claude Code 接入（设置环境变量后完全跳过登录，无需 `/login`）：
+
+```bash
+export ANTHROPIC_BASE_URL=https://ai.flowdash.cn
+export ANTHROPIC_AUTH_TOKEN=ak_你的中心密钥
+export ANTHROPIC_MODEL=deepseek-v4-1-flash-261214
+export ANTHROPIC_SMALL_FAST_MODEL=deepseek-v4-1-flash-261214
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+claude -p "你好，用一句话介绍你自己"
+```
+
+PowerShell：
+
+```powershell
+$env:ANTHROPIC_BASE_URL = "https://ai.flowdash.cn"
+$env:ANTHROPIC_AUTH_TOKEN = "ak_你的中心密钥"
+$env:ANTHROPIC_MODEL = "deepseek-v4-1-flash-261214"
+$env:ANTHROPIC_SMALL_FAST_MODEL = "deepseek-v4-1-flash-261214"
+$env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+echo "你好" | claude -p - --output-format json
+```
 
 ## 部署
 

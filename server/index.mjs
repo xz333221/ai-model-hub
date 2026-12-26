@@ -12,6 +12,9 @@ import { getClientIp, ipMatchesRule, isLoopback, normalizeIp, parseRule } from '
 import { createUserStore } from './userStore.mjs'
 import { createRelay } from './relay.mjs'
 import { createUserApi } from './userApi.mjs'
+import {
+  anthropicError, createAnthropicStreamTranslator, estimateTokens, formatSse, translateRequest, translateResponse,
+} from './anthropic.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -661,6 +664,208 @@ export function createApp(options = {}) {
       if (!res.headersSent) {
         res.status(502).json({ error: { message: `上游调用失败: ${err?.message || err}`, type: 'api_error' } })
       } else {
+        res.end()
+      }
+    } finally {
+      clearTimeout(idleTimer)
+      res.off('close', onClose)
+    }
+  })
+
+  // ───────────── Anthropic Messages 协议兼容层（Claude Code 等）─────────────
+  /** 鉴权失败等错误统一转成 Anthropic 错误形状 */
+  function anthropicAuth(scope) {
+    const mw = clientAuth.requireScope(scope)
+    return (req, res, next) => {
+      const origJson = res.json.bind(res)
+      res.json = (body) => {
+        if (body && body.error && !body.type) {
+          return origJson({ type: 'error', error: { type: body.error.type || 'api_error', message: body.error.message || '' } })
+        }
+        return origJson(body)
+      }
+      mw(req, res, (err) => {
+        res.json = origJson
+        next(err)
+      })
+    }
+  }
+
+  function resolveDefaultModel() {
+    return db.prepare('SELECT * FROM models WHERE enabled = 1 AND is_default = 1 ORDER BY sort_order ASC, created_at ASC LIMIT 1').get()
+      || db.prepare('SELECT * FROM models WHERE enabled = 1 ORDER BY sort_order ASC, created_at ASC LIMIT 1').get()
+      || null
+  }
+
+  /** Anthropic 侧 model：先按中心模型解析；claude*（如后台小模型）找不到时回落到默认启用模型 */
+  function resolveAnthropicModel(requested) {
+    const found = resolveModel(requested)
+    if (found) return found
+    if (/^claude/i.test(String(requested || '').trim())) return resolveDefaultModel()
+    return null
+  }
+
+  function upstreamErrorMessage(text, status) {
+    try {
+      const parsed = JSON.parse(text)
+      const msg = parsed?.error?.message
+        || parsed?.message
+        || (typeof parsed?.error === 'string' ? parsed.error : '')
+      if (msg) return String(msg)
+    } catch { /* 非 JSON */ }
+    return String(text || '').trim().slice(0, 300) || `上游返回 HTTP ${status}`
+  }
+
+  v1.post('/messages/count_tokens', anthropicAuth('chat:invoke'), (req, res) => {
+    res.json({ input_tokens: estimateTokens(req.body || {}) })
+  })
+
+  v1.post('/messages', anthropicAuth('chat:invoke'), async (req, res) => {
+    const startedAt = Date.now()
+    const sourceIp = getClientIp(req)
+    const requested = String(req.body?.model || '').trim()
+    const row = resolveAnthropicModel(requested)
+    if (!row) {
+      store.addLog({ clientKeyId: req.client.id, clientKeyName: req.client.name, status: 404, latencyMs: Date.now() - startedAt, sourceIp, error: `模型不存在: ${requested}` })
+      return res.status(404).json(anthropicError(404, `模型 "${requested}" 不存在或未启用`))
+    }
+    if (!keyAllowsModel(req.client, row.id)) {
+      return res.status(403).json(anthropicError(403, '该密钥无权调用此模型'))
+    }
+
+    const wantStream = req.body?.stream === true
+    const upstreamBody = translateRequest(req.body || {}, { model: row.model })
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(row.api_key ? { Authorization: `Bearer ${row.api_key}` } : {}),
+    }
+
+    const ac = new AbortController()
+    const idleMs = options.upstreamIdleTimeoutMs || 180_000
+    let idleTimer = setTimeout(() => ac.abort(), idleMs)
+    const resetIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => ac.abort(), idleMs) }
+    const onClose = () => { if (!res.writableEnded) ac.abort() }
+    res.on('close', onClose)
+
+    let usage = null
+    let status = 0
+    let streamTranslator = null
+    try {
+      const upstream = await fetch(`${row.endpoint}/chat/completions`, {
+        method: 'POST', headers, body: JSON.stringify(upstreamBody), signal: ac.signal,
+      })
+      status = upstream.status
+
+      if (!upstream.ok) {
+        const text = await upstream.text()
+        try { usage = JSON.parse(text)?.usage || null } catch { /* 非 JSON */ }
+        store.addLog({
+          clientKeyId: req.client.id, clientKeyName: req.client.name,
+          modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+          status, latencyMs: Date.now() - startedAt, sourceIp, stream: false,
+          error: text.slice(0, 300),
+        })
+        return res.status(status).json(anthropicError(status, upstreamErrorMessage(text, status)))
+      }
+
+      if (!wantStream) {
+        const text = await upstream.text()
+        let parsed = null
+        try { parsed = JSON.parse(text) } catch { /* 非 JSON */ }
+        if (!parsed || typeof parsed !== 'object') {
+          store.addLog({
+            clientKeyId: req.client.id, clientKeyName: req.client.name,
+            modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+            status, latencyMs: Date.now() - startedAt, sourceIp, stream: false,
+            error: '上游返回非 JSON 响应',
+          })
+          return res.status(502).json(anthropicError(502, '上游返回异常响应'))
+        }
+        usage = parsed.usage || null
+        store.addLog({
+          clientKeyId: req.client.id, clientKeyName: req.client.name,
+          modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+          status, latencyMs: Date.now() - startedAt, sourceIp, stream: false,
+          promptTokens: usage?.prompt_tokens || 0, completionTokens: usage?.completion_tokens || 0,
+        })
+        return res.json(translateResponse(parsed, { model: row.model }))
+      }
+
+      res.status(200)
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache')
+      res.setHeader('Connection', 'keep-alive')
+      res.setHeader('X-Accel-Buffering', 'no')
+      res.flushHeaders?.()
+
+      streamTranslator = createAnthropicStreamTranslator({ model: row.model })
+      const writeEvents = (events) => {
+        for (const e of events) res.write(formatSse(e.type, e.data))
+      }
+      writeEvents(streamTranslator.start())
+
+      if (!upstream.body) {
+        writeEvents(streamTranslator.fail(502, '上游未返回流式响应'))
+        res.end()
+        store.addLog({
+          clientKeyId: req.client.id, clientKeyName: req.client.name,
+          modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+          status: 502, latencyMs: Date.now() - startedAt, sourceIp, stream: true,
+          error: '上游未返回流式响应',
+        })
+        return
+      }
+
+      const reader = upstream.body.getReader()
+      let buf = ''
+      const processLine = (rawLine) => {
+        const line = rawLine.replace(/\r$/, '')
+        if (!line.startsWith('data:')) return
+        const payload = line.slice(5).trim()
+        if (!payload || payload === '[DONE]') return
+        let chunk = null
+        try { chunk = JSON.parse(payload) } catch { return }
+        if (chunk?.usage) usage = chunk.usage
+        resetIdle()
+        writeEvents(streamTranslator.push(chunk))
+      }
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        resetIdle()
+        buf += Buffer.from(value).toString('utf8')
+        let idx
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          processLine(buf.slice(0, idx))
+          buf = buf.slice(idx + 1)
+        }
+      }
+      if (buf) processLine(buf)
+      writeEvents(streamTranslator.finish())
+      res.end()
+      store.addLog({
+        clientKeyId: req.client.id, clientKeyName: req.client.name,
+        modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+        status, latencyMs: Date.now() - startedAt, sourceIp, stream: true,
+        promptTokens: usage?.prompt_tokens || 0, completionTokens: usage?.completion_tokens || 0,
+      })
+    } catch (err) {
+      const aborted = err?.name === 'AbortError'
+      const message = aborted ? '上游超时或客户端中断' : String(err?.message || err)
+      store.addLog({
+        clientKeyId: req.client.id, clientKeyName: req.client.name,
+        modelId: row.id, modelName: row.model, endpoint: row.endpoint,
+        status: status || 502, latencyMs: Date.now() - startedAt, sourceIp, stream: wantStream,
+        error: message,
+      })
+      const code = status >= 400 ? status : 502
+      if (!res.headersSent) {
+        res.status(code).json(anthropicError(code, `上游调用失败: ${message}`))
+      } else if (!res.writableEnded && !res.destroyed) {
+        const events = streamTranslator
+          ? streamTranslator.fail(code, `上游调用失败: ${message}`)
+          : [{ type: 'error', data: anthropicError(code, `上游调用失败: ${message}`) }]
+        for (const e of events) res.write(formatSse(e.type, e.data))
         res.end()
       }
     } finally {
