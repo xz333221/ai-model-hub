@@ -18,6 +18,7 @@
 | 安全 | IP 白名单（IP / CIDR，回环始终放行）、管理密码修改、会话信息 |
 | 接入指南 | 可直接复制的 curl / Python / Node 示例 |
 | 系统 | 与 zen-gitsync 双向同步（回写前自动备份）、备份导出、日志清理 |
+| 我的 AI | 多用户邀请码注册登录；一次性绑定码绑定电脑设备；WebSocket 设备中继，手机端查看会话与流式聊天（入口 `/my`） |
 
 添加模型时复用 `ai-model-form` 的 `AddModelForm`（含「复用已添加供应商」自动填充 Key），模型列表的
 `/api/ai-model/*` 兼容路由由本服务接管。
@@ -52,4 +53,12 @@ npm test
 ## 部署
 
 - 由 `FlowdashSites` 计划任务保活：`touch ~/.flowdash-restart-ai-hub && schtasks /run /tn FlowdashSites`
-- 本机 nginx `conf/sites/ai.conf` 反代到 `127.0.0.1:8790`，用 `realip` 模块还原转发机写入的真实客户端 IP
+- 本机 nginx `conf/sites/ai.conf` 反代到 `127.0.0.1:8790`，用 `realip` 模块还原转发机写入的真实客户端 IP；
+  `/ws/device`（设备长连接）与聊天 SSE 依赖 `Upgrade`/`Connection` 头与 `proxy_read_timeout 3600s`
+
+## 我的 AI 设备中继
+
+- 入口：`https://ai.flowdash.cn/my`（管理端侧边栏「我的 AI」，或登录页底部入口）
+- 注册需要管理员在「安全 → 我的 AI 注册邀请码」生成的邀请码；登录态落库 `user_sessions`，TTL 30 天
+- 设备端（zen-gitsync）协议契约见 [`docs/device-relay-protocol.md`](docs/device-relay-protocol.md)
+- 联调用模拟设备：`node scripts/mock-device.mjs --url http://127.0.0.1:8790 --code <绑定码>`

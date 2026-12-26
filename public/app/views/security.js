@@ -1,5 +1,5 @@
-// 安全：IP 白名单 + 管理密码 + 当前会话。
-import { defineComponent, ref } from '/vendor/vue.esm-browser.prod.js'
+// 安全：IP 白名单 + 管理密码 + 当前会话 + 我的 AI 注册邀请码。
+import { defineComponent, ref, onMounted } from '/vendor/vue.esm-browser.prod.js'
 import { state, api, toast } from '../core.js'
 import { Icon, Confirm } from '../ui.js'
 
@@ -12,10 +12,59 @@ export const SecurityView = defineComponent({
     const confirmDelete = ref(null)
     const pw = ref({ current: '', next: '', repeat: '' })
     const savingPw = ref(false)
+    const invites = ref([])
+    const inviteNote = ref('')
+    const creatingInvite = ref(false)
+    const confirmDeleteInvite = ref(null)
 
     async function reload() {
       state.whitelist = await api('/ip-whitelist')
     }
+
+    async function loadInvites() {
+      try {
+        const data = await api('/invites')
+        invites.value = data.invites || []
+      } catch (e) { toast(e.message, 'bad') }
+    }
+
+    async function createInvite() {
+      creatingInvite.value = true
+      try {
+        const data = await api('/invites', { method: 'POST', body: { note: inviteNote.value } })
+        inviteNote.value = ''
+        toast(`已生成邀请码 ${data.invite.code}`, 'ok')
+        await loadInvites()
+      } catch (e) { toast(e.message, 'bad') } finally { creatingInvite.value = false }
+    }
+
+    async function copyInvite(code) {
+      try {
+        await navigator.clipboard.writeText(code)
+        toast('邀请码已复制', 'ok')
+      } catch { toast('复制失败，请手动复制', 'bad') }
+    }
+
+    async function removeInvite() {
+      const inv = confirmDeleteInvite.value
+      confirmDeleteInvite.value = null
+      if (!inv) return
+      try {
+        await api(`/invites/${inv.code}`, { method: 'DELETE' })
+        toast('已删除邀请码', 'ok')
+        await loadInvites()
+      } catch (e) { toast(e.message, 'bad') }
+    }
+
+    function inviteStatusLabel(inv) {
+      return inv.status === 'used' ? '已使用' : inv.status === 'expired' ? '已过期' : '未使用'
+    }
+
+    function shortTime(iso) {
+      return iso ? iso.slice(0, 16).replace('T', ' ') : '—'
+    }
+
+    onMounted(loadInvites)
 
     async function addRule() {
       if (!rule.value.trim()) return toast('请输入 IP 或 CIDR', 'bad')
@@ -69,7 +118,11 @@ export const SecurityView = defineComponent({
       } catch (e) { toast(e.message, 'bad') } finally { savingPw.value = false }
     }
 
-    return { state, rule, note, confirmDelete, pw, savingPw, addRule, addCurrent, toggle, remove, changePassword }
+    return {
+      state, rule, note, confirmDelete, pw, savingPw, addRule, addCurrent, toggle, remove, changePassword,
+      invites, inviteNote, creatingInvite, confirmDeleteInvite, createInvite, copyInvite, removeInvite,
+      inviteStatusLabel, shortTime,
+    }
   },
   template: `
     <div class="page">
@@ -126,6 +179,37 @@ export const SecurityView = defineComponent({
       <section class="surface pad">
         <div class="surface-head">
           <div>
+            <h3>「我的 AI」注册邀请码</h3>
+            <p class="dim small">用户在 <a href="/my" target="_blank" rel="noopener">/my</a> 注册「我的 AI」账号时需要邀请码；每个邀请码只能注册一次，默认 30 天过期</p>
+          </div>
+        </div>
+        <div class="ip-add invite-add">
+          <input v-model="inviteNote" class="hfield" placeholder="备注（可选，如 给家人 / 测试账号）" @keydown.enter="createInvite"/>
+          <button class="hbtn primary" :disabled="creatingInvite" @click="createInvite">{{ creatingInvite ? '生成中…' : '生成邀请码' }}</button>
+        </div>
+        <table v-if="invites.length" class="inner">
+          <thead><tr><th>邀请码</th><th>状态</th><th>备注</th><th>创建 / 过期</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="inv in invites" :key="inv.code">
+              <td><code class="mono">{{ inv.code }}</code></td>
+              <td>
+                <span class="pill" :class="inv.status === 'unused' ? 'ok' : inv.status === 'used' ? '' : 'warn'">{{ inviteStatusLabel(inv) }}</span>
+              </td>
+              <td class="dim">{{ inv.note || '—' }}</td>
+              <td class="dim small">{{ shortTime(inv.createdAt) }}<template v-if="inv.expiresAt"> → {{ shortTime(inv.expiresAt) }}</template></td>
+              <td class="right nowrap">
+                <button class="hbtn ghost xs" @click="copyInvite(inv.code)">复制</button>
+                <button class="hbtn danger xs" @click="confirmDeleteInvite = inv">删除</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="dim small">还没有邀请码，点「生成邀请码」创建一个</p>
+      </section>
+
+      <section class="surface pad">
+        <div class="surface-head">
+          <div>
             <h3>管理密码</h3>
             <p class="dim small">当前登录 IP：{{ state.session?.ip || '—' }}，会话 {{ state.session?.expiresAt ? state.session.expiresAt.slice(0, 16).replace('T', ' ') : '—' }} 到期</p>
           </div>
@@ -143,6 +227,9 @@ export const SecurityView = defineComponent({
       <Confirm v-if="confirmDelete" title="删除白名单规则" danger confirmText="删除"
                :message="'确定删除规则「' + confirmDelete.rule + '」？'"
                @close="confirmDelete = null" @confirm="remove"/>
+      <Confirm v-if="confirmDeleteInvite" title="删除邀请码" danger confirmText="删除"
+               :message="'确定删除邀请码「' + confirmDeleteInvite.code + '」？删除后无法再用于注册。'"
+               @close="confirmDeleteInvite = null" @confirm="removeInvite"/>
     </div>
   `,
 })

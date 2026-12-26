@@ -10,6 +10,7 @@ import { LogsView } from './views/logs.js'
 import { SecurityView } from './views/security.js'
 import { DocsView } from './views/docs.js'
 import { SettingsView } from './views/settings.js'
+import { MyApp } from './my/MyApp.js'
 
 const NAV = [
   { key: 'overview', label: '总览', icon: 'grid' },
@@ -122,6 +123,7 @@ const App = defineComponent({
         </label>
         <button class="hbtn primary wide" :disabled="loggingIn || !password">{{ loggingIn ? '登录中…' : '进入控制台' }}</button>
         <p v-if="loginError" class="err-line center">{{ loginError }}</p>
+        <p class="dim small center"><a href="/my">手机访问 · 我的 AI →</a></p>
       </form>
     </div>
 
@@ -142,6 +144,7 @@ const App = defineComponent({
             <em v-if="n.key === 'models'">{{ state.models.length }}</em>
             <em v-if="n.key === 'keys'">{{ state.keys.length }}</em>
           </button>
+          <a class="nav-item" href="/my"><Icon name="device" :size="17"/><span>我的 AI</span></a>
         </nav>
 
         <div class="side-foot">
@@ -175,4 +178,8 @@ const App = defineComponent({
   `,
 })
 
-createApp(App).mount('#app')
+if (location.pathname === '/my' || location.pathname.startsWith('/my/')) {
+  createApp(MyApp).mount('#app')
+} else {
+  createApp(App).mount('#app')
+}

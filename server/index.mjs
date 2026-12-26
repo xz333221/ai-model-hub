@@ -9,6 +9,9 @@ import { createHubStore } from './store.mjs'
 import { probeModel, probeMany } from './probe.mjs'
 import { createAdminAuth, createClientAuth } from './auth.mjs'
 import { getClientIp, ipMatchesRule, isLoopback, normalizeIp, parseRule } from './ipWhitelist.mjs'
+import { createUserStore } from './userStore.mjs'
+import { createRelay } from './relay.mjs'
+import { createUserApi } from './userApi.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -21,6 +24,15 @@ export function createApp(options = {}) {
     sessionTtlMs: options.sessionTtlMs,
   })
   const clientAuth = createClientAuth(store, { rateLimitPerMin: options.rateLimitPerMin || 120 })
+
+  // 「我的 AI」多用户 + 设备中继
+  const userStore = createUserStore(db)
+  const relay = createRelay({
+    userStore,
+    requestTimeoutMs: options.relayTimeoutMs,
+    pingIntervalMs: options.relayPingIntervalMs,
+    pongTimeoutMs: options.relayPongTimeoutMs,
+  })
 
   const app = express()
   app.disable('x-powered-by')
@@ -320,8 +332,23 @@ export function createApp(options = {}) {
     try { res.json(await store.exportToZenConfig()) } catch (e) { res.status(500).json({ message: e.message }) }
   })
 
+  // —— 邀请码（邀请注册「我的 AI」用户）——
+  admin.get('/invites', (_req, res) => res.json({ invites: userStore.listInvites() }))
+  admin.post('/invites', (req, res) => {
+    try {
+      res.status(201).json({ invite: userStore.createInvite({ note: req.body?.note, expiresAt: req.body?.expiresAt }) })
+    } catch (e) { res.status(e.status || 400).json({ message: e.message }) }
+  })
+  admin.delete('/invites/:code', (req, res) => {
+    if (!userStore.deleteInvite(req.params.code)) return res.status(404).json({ message: '邀请码不存在' })
+    res.json({ ok: true })
+  })
+
   // —— 备份 ——
   admin.get('/backup/export', (_req, res) => res.json(store.exportAll()))
+
+  // 「我的 AI」用户端 API（必须在管理端 /api 鉴权之前挂载，否则会被 adminAuth 拦下）
+  app.use('/api', createUserApi({ userStore, relay, options }))
 
   app.use('/api', admin)
 
@@ -521,7 +548,15 @@ export function createApp(options = {}) {
     })
   }
 
-  return { app, db, store, adminAuth }
+  // 每次 app.listen 时把 WebSocket 中继挂到同一个 HTTP server 上（/ws/device）
+  const baseListen = app.listen.bind(app)
+  app.listen = (...args) => {
+    const server = baseListen(...args)
+    relay.attach(server)
+    return server
+  }
+
+  return { app, db, store, adminAuth, userStore, relay }
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)

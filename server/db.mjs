@@ -152,6 +152,55 @@ const SCHEMA = `
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  -- 多用户 / 邀请码 / 用户登录态（落库，重启不掉）
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    account TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    note TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    expires_at TEXT DEFAULT '',
+    used_at TEXT DEFAULT '',
+    used_by TEXT DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS user_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    ip TEXT DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+
+  -- 「我的 AI 设备」：设备与一次性绑定码
+  CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    platform TEXT DEFAULT '',
+    version TEXT DEFAULT '',
+    hostname TEXT DEFAULT '',
+    device_token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+
+  CREATE TABLE IF NOT EXISTS bind_codes (
+    code TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT DEFAULT ''
+  );
 `
 
 /** 给已存在的表补列（老库平滑升级用） */
