@@ -1,4 +1,4 @@
-import { computed as R, openBlock as u, createElementBlock as m, normalizeStyle as He, normalizeClass as P, Fragment as Ae, renderList as Fe, ref as b, watch as ke, createElementVNode as s, toDisplayString as y, unref as p, createVNode as g, withDirectives as ve, withKeys as pe, withModifiers as H, vModelText as Se, createCommentVNode as M, createBlock as ee, createTextVNode as G, vModelDynamic as Rt, vShow as vt, Transition as Xe, withCtx as Ze, onMounted as Pt, onBeforeUnmount as Dt, Teleport as Tt, nextTick as qt } from "/vendor/vue.esm-browser.prod.js";
+import { computed as R, openBlock as u, createElementBlock as m, normalizeStyle as He, normalizeClass as P, Fragment as Ae, renderList as Fe, ref as b, watch as ke, createElementVNode as s, toDisplayString as y, unref as p, createVNode as g, withDirectives as ve, withKeys as pe, withModifiers as H, vModelText as Se, createCommentVNode as C, createBlock as ee, createTextVNode as G, vModelDynamic as Rt, vShow as vt, Transition as Xe, withCtx as Ze, onMounted as Pt, onBeforeUnmount as Dt, Teleport as Tt, nextTick as qt } from "/vendor/vue.esm-browser.prod.js";
 const Bt = {
   // Navigation / Actions
   plus: ["M12 5v14M5 12h14"],
@@ -245,6 +245,8 @@ const Bt = {
     moonshot: "Moonshot (Kimi)",
     zhipu: "智谱 (GLM)",
     qwen: "阿里 (Qwen)",
+    "aliyun-token-plan": "阿里云百炼 Token Plan",
+    "aliyun-coding-plan": "阿里云百炼 Coding Plan",
     qianfan: "百度千帆 (Baidu Qianfan)",
     cohere: "Cohere",
     groq: "Groq",
@@ -369,6 +371,8 @@ const Bt = {
     moonshot: "Moonshot (Kimi)",
     zhipu: "Zhipu (GLM)",
     qwen: "Alibaba (Qwen)",
+    "aliyun-token-plan": "Alibaba Bailian Token Plan",
+    "aliyun-coding-plan": "Alibaba Bailian Coding Plan",
     qianfan: "Baidu Qianfan",
     cohere: "Cohere",
     groq: "Groq",
@@ -416,6 +420,12 @@ const at = [
   { id: "moonshot", url: "https://api.moonshot.cn/v1", icon: "kimi-color" },
   { id: "zhipu", url: "https://open.bigmodel.cn/api/paas/v4", icon: "zhipu-color" },
   { id: "qwen", url: "https://dashscope.aliyuncs.com/compatible-mode/v1", icon: "qwen-color" },
+  // 阿里云百炼 Token Plan（个人版）：订阅套餐专属数据面，Key 是 sk-sp- 开头，
+  // 与上面按量计费的 dashscope 通用地址不互通，混用会 401 / 额外扣费。
+  // 团队版把 host 里的 token-plan 换成自己的 WorkspaceId（{WorkspaceId}.cn-beijing.maas.aliyuncs.com），手填即可。
+  { id: "aliyun-token-plan", url: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", icon: "qwen-color" },
+  // 阿里云百炼 Coding Plan（旧版按次套餐）：同样是 sk-sp- 专属 Key + 专属地址。
+  { id: "aliyun-coding-plan", url: "https://coding.dashscope.aliyuncs.com/v1", icon: "qwen-color" },
   // 百度千帆 Token Plan：专属数据面路径（OpenAI 兼容）。@lobehub 图标包有 baidu-color。
   { id: "qianfan", url: "https://qianfan.baidubce.com/v2/tokenplan/personal", icon: "baidu-color" },
   { id: "cohere", url: "https://api.cohere.com/v2", icon: "cohere-color" },
@@ -533,7 +543,7 @@ const Wt = {
 }, pa = ["onMousedown"], ma = ["src", "alt", "onError"], fa = { class: "item-label" }, ha = { class: "item-url" }, ya = {
   key: 0,
   class: "field-error"
-}, ga = { class: "field" }, ba = { class: "field-label" }, ka = { class: "input-wrap" }, Aa = ["type", "placeholder"], wa = { class: "field" }, Ma = { class: "field-label" }, Ca = { class: "combo-input-row" }, xa = ["placeholder"], Ia = ["title", "aria-label", "disabled"], Sa = {
+}, ga = { class: "field" }, ba = { class: "field-label" }, ka = { class: "input-wrap" }, Aa = ["type", "placeholder"], wa = { class: "field" }, Ca = { class: "field-label" }, Ma = { class: "combo-input-row" }, xa = ["placeholder"], Ia = ["title", "aria-label", "disabled"], Sa = {
   key: 0,
   class: "dropdown"
 }, Fa = {
@@ -582,8 +592,8 @@ const Wt = {
       return et(r, A.theme)[0] || "";
     }
     function k(r, o) {
-      const n = r.target, C = et(o, A.theme), N = Number(n.dataset.candidate || 0) + 1;
-      N < C.length ? (n.dataset.candidate = String(N), n.src = C[N]) : n.style.display = "none";
+      const n = r.target, M = et(o, A.theme), N = Number(n.dataset.candidate || 0) + 1;
+      N < M.length ? (n.dataset.candidate = String(N), n.src = M[N]) : n.style.display = "none";
     }
     const J = L, d = b({
       endpoint: A.initial?.endpoint ?? "",
@@ -598,7 +608,7 @@ const Wt = {
       () => j.value && A.initial?.hasAkSk ? c("akskEditPlaceholder") : c("akskPlaceholder")
     ), K = b({ endpoint: "", modelName: "" }), $ = b(!1), O = b(!1), _ = b(!1), Y = b(!1), x = b(null), T = b(!1), se = b(null), ie = b(""), S = b(!1), ye = b(null), q = b(""), W = b(!1), te = b([]), F = R(
       () => at.map((r) => ({ ...r, label: c(`provider.${r.id}`) }))
-    ), z = b(!1), Ee = b(null), re = b(""), de = b(""), Me = b(!1);
+    ), z = b(!1), Ee = b(null), re = b(""), de = b(""), Ce = b(!1);
     let ge = 0;
     const Ke = R(() => {
       if (Array.isArray(A.savedProviders)) return A.savedProviders;
@@ -606,10 +616,10 @@ const Wt = {
       for (const o of A.savedModels || []) {
         const n = typeof o?.endpoint == "string" ? o.endpoint.trim().replace(/\/+$/, "") : "";
         if (!n) continue;
-        const C = F.value.find((ae) => ae.url === n), N = r.get(n) || {
+        const M = F.value.find((ae) => ae.url === n), N = r.get(n) || {
           endpoint: n,
-          label: C?.label || n,
-          icon: C?.icon || "",
+          label: M?.label || n,
+          icon: M?.icon || "",
           keyCount: 0,
           models: []
         };
@@ -636,7 +646,7 @@ const Wt = {
       if (!r) return;
       re.value = r.label, z.value = !1, de.value = "", d.value.endpoint = r.endpoint, ie.value = r.endpoint, K.value.endpoint = "", X(r.endpoint);
       const o = ++ge;
-      Me.value = !0;
+      Ce.value = !0;
       try {
         const n = await fetch(
           `${A.apiBase}/provider-credential?endpoint=${encodeURIComponent(r.endpoint)}`
@@ -645,13 +655,13 @@ const Wt = {
           de.value = c("savedProviderKeyFailed");
           return;
         }
-        const C = await n.json();
+        const M = await n.json();
         if (o !== ge) return;
-        C?.apiKey && (d.value.apiKey = C.apiKey, de.value = c("savedProviderFilled")), C?.accessKeyId && (d.value.accessKeyId = C.accessKeyId), C?.secretAccessKey && (d.value.secretAccessKey = C.secretAccessKey);
+        M?.apiKey && (d.value.apiKey = M.apiKey, de.value = c("savedProviderFilled")), M?.accessKeyId && (d.value.accessKeyId = M.accessKeyId), M?.secretAccessKey && (d.value.secretAccessKey = M.secretAccessKey);
       } catch {
         o === ge && (de.value = c("savedProviderKeyFailed"));
       } finally {
-        o === ge && (Me.value = !1);
+        o === ge && (Ce.value = !1);
       }
     }
     const ue = R(() => F.value.find((r) => r.url === d.value.endpoint)), Ne = R(() => {
@@ -669,7 +679,7 @@ const Wt = {
     function be(r) {
       r && (d.value.endpoint = r.url, ie.value = r.url, T.value = !1, K.value.endpoint = "", x.value = null, X(r.url));
     }
-    function Ce() {
+    function Me() {
       setTimeout(() => {
         T.value = !1;
       }, 150);
@@ -707,8 +717,8 @@ const Wt = {
       const o = ++he;
       W.value = !0;
       try {
-        const n = {}, C = d.value.apiKey.trim();
-        C && (n["x-api-key"] = C);
+        const n = {}, M = d.value.apiKey.trim();
+        M && (n["x-api-key"] = M);
         const N = await fetch(
           `${A.apiBase}/models?endpoint=${encodeURIComponent(r)}`,
           { headers: n }
@@ -733,10 +743,10 @@ const Wt = {
         apiKey: r?.apiKey ?? "",
         accessKeyId: r?.accessKeyId ?? "",
         secretAccessKey: r?.secretAccessKey ?? ""
-      }, K.value = { endpoint: "", modelName: "" }, x.value = null, ie.value = "", q.value = "", re.value = "", de.value = "", ge += 1, Me.value = !1, ie.value = "", q.value = "", te.value = [], he += 1, W.value = !1;
+      }, K.value = { endpoint: "", modelName: "" }, x.value = null, ie.value = "", q.value = "", re.value = "", de.value = "", ge += 1, Ce.value = !1, ie.value = "", q.value = "", te.value = [], he += 1, W.value = !1;
     }), ke(() => d.value.apiKey, (r, o) => {
-      const n = o && o.trim().length > 0, C = r && r.trim().length > 0;
-      n !== C && d.value.endpoint && X(d.value.endpoint);
+      const n = o && o.trim().length > 0, M = r && r.trim().length > 0;
+      n !== M && d.value.endpoint && X(d.value.endpoint);
     });
     function ce() {
       K.value = { endpoint: "", modelName: "" };
@@ -776,15 +786,15 @@ const Wt = {
             apiKey: d.value.apiKey
           };
           D.value && (o.accessKeyId = d.value.accessKeyId.trim(), o.secretAccessKey = d.value.secretAccessKey.trim());
-          const n = A.initial?.id, C = await fetch(
+          const n = A.initial?.id, M = await fetch(
             n != null ? `${A.apiBase}/models/${n}` : `${A.apiBase}/models`,
             {
               method: n != null ? "PUT" : "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(o)
             }
-          ), N = await C.json();
-          if (!C.ok) {
+          ), N = await M.json();
+          if (!M.ok) {
             x.value = { ok: !1, message: N.message || c("saveFailDefault") };
             return;
           }
@@ -851,7 +861,7 @@ const Wt = {
                 size: 12,
                 color: "var(--text-dim)"
               })
-            ], 32)) : M("", !0),
+            ], 32)) : C("", !0),
             s("button", {
               type: "button",
               class: "combo-arrow",
@@ -870,7 +880,7 @@ const Wt = {
               key: n.endpoint,
               type: "button",
               class: P(["dropdown-item has-logo", { active: me.value?.endpoint === n.endpoint }]),
-              onMousedown: H((C) => qe(n), ["prevent"])
+              onMousedown: H((M) => qe(n), ["prevent"])
             }, [
               n.icon ? (u(), m("img", {
                 key: 0,
@@ -879,8 +889,8 @@ const Wt = {
                 alt: n.label,
                 width: "16",
                 height: "16",
-                onError: (C) => k(C, n.icon)
-              }, null, 40, la)) : M("", !0),
+                onError: (M) => k(M, n.icon)
+              }, null, 40, la)) : C("", !0),
               s("span", oa, y(n.label), 1),
               s("span", na, y(n.endpoint), 1),
               me.value?.endpoint === n.endpoint ? (u(), ee(h, {
@@ -889,12 +899,12 @@ const Wt = {
                 size: 13,
                 color: "var(--primary)",
                 class: "item-check"
-              })) : M("", !0)
+              })) : C("", !0)
             ], 42, aa))), 128))
-          ])) : M("", !0)
+          ])) : C("", !0)
         ], 2),
-        de.value ? (u(), m("span", sa, y(de.value), 1)) : M("", !0)
-      ])) : M("", !0),
+        de.value ? (u(), m("span", sa, y(de.value), 1)) : C("", !0)
+      ])) : C("", !0),
       s("div", ia, [
         s("label", ra, [
           G(y(p(c)("endpoint")) + " ", 1),
@@ -927,7 +937,7 @@ const Wt = {
               placeholder: p(c)("endpointPlaceholder"),
               autocomplete: "off",
               onFocus: o[9] || (o[9] = (n) => T.value = !0),
-              onBlur: Ce,
+              onBlur: Me,
               onInput: le,
               onKeydown: [
                 o[10] || (o[10] = pe(H((n) => be(Ne.value[0]), ["prevent"]), ["enter"])),
@@ -951,7 +961,7 @@ const Wt = {
                 size: 12,
                 color: "var(--text-dim)"
               })
-            ], 32)) : M("", !0),
+            ], 32)) : C("", !0),
             s("button", {
               type: "button",
               class: "combo-arrow",
@@ -970,7 +980,7 @@ const Wt = {
               key: n.url,
               type: "button",
               class: P(["dropdown-item has-logo", { active: d.value.endpoint === n.url }]),
-              onMousedown: H((C) => be(n), ["prevent"])
+              onMousedown: H((M) => be(n), ["prevent"])
             }, [
               s("img", {
                 class: "item-logo",
@@ -978,7 +988,7 @@ const Wt = {
                 alt: n.label,
                 width: "16",
                 height: "16",
-                onError: (C) => k(C, n.icon)
+                onError: (M) => k(M, n.icon)
               }, null, 40, ma),
               s("span", fa, y(n.label), 1),
               s("span", ha, y(n.url), 1),
@@ -988,9 +998,9 @@ const Wt = {
                 size: 13,
                 color: "var(--primary)",
                 class: "item-check"
-              })) : M("", !0)
+              })) : C("", !0)
             ], 42, pa))), 128))
-          ])) : M("", !0)
+          ])) : C("", !0)
         ], 2),
         K.value.endpoint ? (u(), m("span", ya, [
           g(h, {
@@ -999,7 +1009,7 @@ const Wt = {
             color: "var(--error)"
           }),
           G(" " + y(K.value.endpoint), 1)
-        ])) : M("", !0)
+        ])) : C("", !0)
       ]),
       s("div", ga, [
         s("label", ba, y(p(c)("apiKey")), 1),
@@ -1050,14 +1060,14 @@ const Wt = {
         ])
       ]),
       s("div", wa, [
-        s("label", Ma, [
+        s("label", Ca, [
           G(y(p(c)("model")) + " ", 1),
           o[30] || (o[30] = s("span", { class: "required" }, "*", -1))
         ]),
         s("div", {
           class: P(["combobox", { open: S.value, error: K.value.modelName }])
         }, [
-          s("div", Ca, [
+          s("div", Ma, [
             g(h, {
               name: "cpu",
               size: 15,
@@ -1096,7 +1106,7 @@ const Wt = {
                 size: 12,
                 color: "var(--text-dim)"
               })
-            ], 32)) : M("", !0),
+            ], 32)) : C("", !0),
             d.value.endpoint ? (u(), m("button", {
               key: 1,
               type: "button",
@@ -1113,7 +1123,7 @@ const Wt = {
                 color: "var(--text-dim)",
                 class: P({ spin: W.value })
               }, null, 8, ["class"])
-            ], 40, Ia)) : M("", !0),
+            ], 40, Ia)) : C("", !0),
             s("button", {
               type: "button",
               class: "combo-arrow",
@@ -1140,21 +1150,21 @@ const Wt = {
               key: n.id,
               type: "button",
               class: P(["dropdown-item", { active: d.value.modelName === n.id }]),
-              onMousedown: H((C) => Be(n), ["prevent"])
+              onMousedown: H((M) => Be(n), ["prevent"])
             }, [
               s("span", Na, y(n.id), 1),
-              n.desc ? (u(), m("span", Ra, y(n.desc), 1)) : M("", !0),
+              n.desc ? (u(), m("span", Ra, y(n.desc), 1)) : C("", !0),
               d.value.modelName === n.id ? (u(), ee(h, {
                 key: 1,
                 name: "check",
                 size: 13,
                 color: "var(--primary)",
                 class: "item-check"
-              })) : M("", !0)
+              })) : C("", !0)
             ], 42, Ka))), 128)) : (u(), m("div", Ea, [
               s("span", null, y(p(c)("noModels")), 1)
             ]))
-          ])) : M("", !0)
+          ])) : C("", !0)
         ], 2),
         K.value.modelName ? (u(), m("span", Pa, [
           g(h, {
@@ -1163,7 +1173,7 @@ const Wt = {
             color: "var(--error)"
           }),
           G(" " + y(K.value.modelName), 1)
-        ])) : M("", !0)
+        ])) : C("", !0)
       ]),
       s("div", Da, [
         s("label", Ta, y(p(c)("displayName")), 1),
@@ -1241,7 +1251,7 @@ const Wt = {
             ])
           ])
         ])
-      ])) : M("", !0),
+      ])) : C("", !0),
       g(Xe, { name: "banner" }, {
         default: Ze(() => [
           x.value ? (u(), m("div", {
@@ -1254,7 +1264,7 @@ const Wt = {
               color: x.value.ok ? "var(--success)" : "var(--error)"
             }, null, 8, ["name", "color"]),
             s("span", null, y(x.value.message), 1)
-          ], 2)) : M("", !0)
+          ], 2)) : C("", !0)
         ]),
         _: 1
       }),
@@ -1285,7 +1295,7 @@ const Wt = {
             })),
             G(" " + y(Y.value ? p(c)("testing") : p(c)("test")), 1)
           ], 8, Ja),
-          j.value ? M("", !0) : (u(), m("button", {
+          j.value ? C("", !0) : (u(), m("button", {
             key: 0,
             type: "button",
             class: "btn btn-outline",
@@ -1345,10 +1355,10 @@ const Wt = {
 }, ml = { class: "empty-title" }, fl = {
   key: 1,
   class: "list-empty"
-}, hl = { class: "empty-icon" }, yl = { class: "empty-title" }, gl = { class: "empty-desc" }, bl = ["aria-expanded", "title", "onClick"], kl = { class: "group-title" }, Al = { class: "count-pill" }, wl = { class: "group-hint" }, Ml = {
+}, hl = { class: "empty-icon" }, yl = { class: "empty-title" }, gl = { class: "empty-desc" }, bl = ["aria-expanded", "title", "onClick"], kl = { class: "group-title" }, Al = { class: "count-pill" }, wl = { class: "group-hint" }, Cl = {
   key: 0,
   class: "group-empty"
-}, Cl = {
+}, Ml = {
   key: 1,
   class: "model-list"
 }, xl = ["onDragover", "onDrop"], Il = ["title", "aria-label", "onDragstart"], Sl = { class: "model-logo-box" }, Fl = ["src", "onError"], El = {
@@ -1416,7 +1426,7 @@ const Wt = {
         hasAkSk: !!e.hasAkSk
       } : null;
     });
-    function Me(e) {
+    function Ce(e) {
       return Yt(e.endpoint, w.theme)[_.value[e.id] || 0] || "";
     }
     function ge(e) {
@@ -1462,12 +1472,12 @@ const Wt = {
         empty: i("saved.emptyUnavailable"),
         models: k.value.filter((e) => !ue(e))
       }
-    ]), le = b(null), fe = b(null), be = b(!1), Ce = b({ available: !1, unavailable: !0 });
+    ]), le = b(null), fe = b(null), be = b(!1), Me = b({ available: !1, unavailable: !0 });
     function ne(e) {
-      return !!Ce.value[e];
+      return !!Me.value[e];
     }
     function Ve(e) {
-      Ce.value = { ...Ce.value, [e]: !Ce.value[e] };
+      Me.value = { ...Me.value, [e]: !Me.value[e] };
     }
     function je(e, a, t) {
       if (be.value) {
@@ -1605,7 +1615,7 @@ const Wt = {
         J.value = !1;
       }
     }
-    async function C(e, { silent: a = !1 } = {}) {
+    async function M(e, { silent: a = !1 } = {}) {
       X(e, { state: "loading" });
       try {
         const t = await fetch(`${w.apiBase}/models/${e}/quota`, { cache: "no-store" }), l = await t.json().catch(() => ({}));
@@ -1640,10 +1650,10 @@ const Wt = {
         try {
           const a = await fetch(`${w.apiBase}/models/${e}/test`, { method: "POST" }), t = await a.json().catch(() => ({}));
           if (a.ok && t.ok)
-            me(e, { state: "ok", message: t.message || i("okDefault"), latencyMs: t.latencyMs }), $.value = { ...$.value, [e]: "ok" }, C(e), c("test-success", { id: e, ...t });
+            me(e, { state: "ok", message: t.message || i("okDefault"), latencyMs: t.latencyMs }), $.value = { ...$.value, [e]: "ok" }, M(e), c("test-success", { id: e, ...t });
           else {
             const l = t.message || "";
-            me(e, { state: "fail", message: l || i("failDefault"), latencyMs: t.latencyMs }), $.value = { ...$.value, [e]: "fail" }, /429|限流|额度/.test(l) ? C(e, { silent: !0 }) : ce(e), c("test-fail", { id: e, ...t });
+            me(e, { state: "fail", message: l || i("failDefault"), latencyMs: t.latencyMs }), $.value = { ...$.value, [e]: "fail" }, /429|限流|额度/.test(l) ? M(e, { silent: !0 }) : ce(e), c("test-fail", { id: e, ...t });
           }
         } catch (a) {
           me(e, { state: "fail", message: `${i("networkError")}: ${a.message}` }), $.value = { ...$.value, [e]: "fail" }, ce(e), c("test-fail", { id: e, message: a.message });
@@ -1776,13 +1786,13 @@ const Wt = {
     function ot() {
       S.value = null, F.value = null, lt();
     }
-    function Mt(e) {
+    function Ct(e) {
       S.value = null, F.value = e.id, lt();
     }
     function Le() {
       F.value = void 0;
     }
-    async function Ct(e) {
+    async function Mt(e) {
       const a = F.value !== null && F.value !== void 0;
       F.value = void 0, c("save", { ...e, isEdit: a }), await n({ autoTest: !1 }), w.autoTest && e.id != null && N(e.id);
     }
@@ -1869,7 +1879,7 @@ const Wt = {
             color: "var(--text-dim)"
           }),
           s("span", null, y(p(i)("saved.title")), 1),
-          k.value.length ? (u(), m("span", ll, y(k.value.length), 1)) : M("", !0)
+          k.value.length ? (u(), m("span", ll, y(k.value.length), 1)) : C("", !0)
         ]),
         s("div", ol, [
           s("button", {
@@ -1899,7 +1909,7 @@ const Wt = {
               class: P({ spin: d.value })
             }, null, 8, ["name", "class"]),
             G(" " + y(d.value ? p(i)("saved.testingAll") : p(i)("saved.testAll")), 1)
-          ], 8, sl)) : M("", !0),
+          ], 8, sl)) : C("", !0),
           s("button", {
             type: "button",
             class: "btn btn-outline btn-sm",
@@ -1977,9 +1987,9 @@ const Wt = {
             }),
             s("div", cl, [
               s("span", null, y(D.value), 1),
-              Q.value ? (u(), m("span", vl, y(Q.value), 1)) : M("", !0)
+              Q.value ? (u(), m("span", vl, y(Q.value), 1)) : C("", !0)
             ])
-          ])) : M("", !0)
+          ])) : C("", !0)
         ]),
         _: 1
       }),
@@ -2016,8 +2026,8 @@ const Wt = {
           s("span", Al, y(t.models.length), 1),
           s("span", wl, y(t.hint), 1)
         ], 10, bl),
-        ne(t.key) ? M("", !0) : (u(), m(Ae, { key: 0 }, [
-          t.models.length ? (u(), m("div", Cl, [
+        ne(t.key) ? C("", !0) : (u(), m(Ae, { key: 0 }, [
+          t.models.length ? (u(), m("div", Ml, [
             (u(!0), m(Ae, null, Fe(t.models, (l) => (u(), m("div", {
               key: l.id,
               class: P(["model-card", {
@@ -2044,10 +2054,10 @@ const Wt = {
                 })
               ], 40, Il),
               s("div", Sl, [
-                Me(l) ? (u(), m("img", {
+                Ce(l) ? (u(), m("img", {
                   key: 0,
                   class: "model-logo",
-                  src: Me(l),
+                  src: Ce(l),
                   alt: "",
                   width: "22",
                   height: "22",
@@ -2067,7 +2077,7 @@ const Wt = {
                       color: "currentColor"
                     }),
                     G(" " + y(p(i)("saved.default")), 1)
-                  ])) : M("", !0),
+                  ])) : C("", !0),
                   s("span", {
                     class: P(["status-pill", `is-${E(l.id).state}`]),
                     title: qe(l.id)
@@ -2084,7 +2094,7 @@ const Wt = {
                       key: 2,
                       class: "status-latency",
                       title: p(i)("saved.latencyHint")
-                    }, y(De(l.id)), 9, ql)) : M("", !0)
+                    }, y(De(l.id)), 9, ql)) : C("", !0)
                   ], 10, Dl)
                 ]),
                 s("div", Bl, [
@@ -2105,7 +2115,7 @@ const Wt = {
                     color: "var(--text-muted)"
                   }),
                   s("span", null, y(l.apiKeyMasked), 1)
-                ])) : M("", !0),
+                ])) : C("", !0),
                 r(l.id) ? (u(), m("div", {
                   key: 1,
                   class: P(["model-quota", `is-${he(l.id).state}`]),
@@ -2117,15 +2127,15 @@ const Wt = {
                     color: "currentColor"
                   }),
                   s("span", null, y(r(l.id)), 1)
-                ], 10, Hl)) : M("", !0),
+                ], 10, Hl)) : C("", !0),
                 E(l.id).state === "fail" && E(l.id).message ? (u(), m("div", {
                   key: 2,
                   class: "status-msg",
                   title: E(l.id).message
-                }, y(E(l.id).message), 9, $l)) : M("", !0)
+                }, y(E(l.id).message), 9, $l)) : C("", !0)
               ]),
               s("div", _l, [
-                l.isDefault ? M("", !0) : (u(), m("button", {
+                l.isDefault ? C("", !0) : (u(), m("button", {
                   key: 0,
                   type: "button",
                   class: "icon-btn",
@@ -2160,7 +2170,7 @@ const Wt = {
                   class: "icon-btn",
                   title: p(i)("saved.edit"),
                   "aria-label": p(i)("saved.edit"),
-                  onClick: (v) => Mt(l)
+                  onClick: (v) => Ct(l)
                 }, [
                   g(h, {
                     name: "edit",
@@ -2204,7 +2214,7 @@ const Wt = {
                 ], 8, Gl))
               ])
             ], 42, xl))), 128))
-          ])) : (u(), m("div", Ml, y(t.empty), 1))
+          ])) : (u(), m("div", Cl, y(t.empty), 1))
         ], 64))
       ], 2))), 128)) : (u(), m("div", fl, [
         s("div", hl, [
@@ -2279,14 +2289,14 @@ const Wt = {
                     locale: f.locale,
                     "saved-models": k.value,
                     "saved-providers": re.value,
-                    onSave: Ct,
+                    onSave: Mt,
                     onCancel: Le,
                     onTestSuccess: a[1] || (a[1] = (t) => c("test-success", t)),
                     onTestFail: a[2] || (a[2] = (t) => c("test-fail", t))
                   }, null, 8, ["api-base", "initial", "theme", "locale", "saved-models", "saved-providers"]))
                 ])
               ], 8, Jl)
-            ], 36)) : M("", !0)
+            ], 36)) : C("", !0)
           ]),
           _: 1
         })

@@ -392,6 +392,31 @@ export function createApp(options = {}) {
     })
   })
 
+  // 给 g ai（zen-gitsync）同步模型完整配置用：必须包含上游 apiKey 原文
+  v1.get('/sync/models', clientAuth.requireScope('models:read'), (req, res) => {
+    const rows = db.prepare('SELECT * FROM models WHERE enabled = 1 ORDER BY sort_order ASC, created_at ASC').all()
+    const models = rows
+      .filter(r => keyAllowsModel(req.client, r.id))
+      .map(r => {
+        let tags = []
+        try { tags = Array.isArray(JSON.parse(r.tags || '[]')) ? JSON.parse(r.tags || '[]') : [] } catch { tags = [] }
+        return {
+          hub_id: String(r.id),
+          name: r.name,
+          endpoint: r.endpoint,
+          model: r.model,
+          apiKey: r.api_key || '',
+          accessKeyId: r.access_key_id || '',
+          secretAccessKey: r.secret_access_key || '',
+          isDefault: Boolean(r.is_default),
+          enabled: Boolean(r.enabled),
+          tags,
+          planName: r.plan_name || '',
+        }
+      })
+    res.json({ object: 'list', models })
+  })
+
   v1.get('/providers', clientAuth.requireScope('models:read'), (req, res) => {
     const byEndpoint = new Map()
     for (const m of store.listModels({ includeDisabled: false })) {

@@ -14,7 +14,7 @@
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
-    "ai-model-form": "^0.3.11",
+    "ai-model-form": "^0.3.12",
     "express": "^4.21.2",
     "ws": "^8.23.4"
   }

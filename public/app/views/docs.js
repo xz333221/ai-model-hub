@@ -102,6 +102,7 @@ API Key:   ${sampleKey.value}
             <thead><tr><th>方法</th><th>路径</th><th>权限</th><th>说明</th></tr></thead>
             <tbody>
               <tr><td>GET</td><td><code>/v1/models</code></td><td>models:read</td><td>可用模型列表（OpenAI 兼容）</td></tr>
+              <tr><td>GET</td><td><code>/v1/sync/models</code></td><td>models:read</td><td>拉取模型完整配置（给 g ai 同步用）</td></tr>
               <tr><td>GET</td><td><code>/v1/providers</code></td><td>models:read</td><td>供应商与模型分组</td></tr>
               <tr><td>GET</td><td><code>/v1/models/{id}</code></td><td>models:read</td><td>单个模型详情</td></tr>
               <tr><td>GET</td><td><code>/v1/usage</code></td><td>models:read</td><td>该密钥的调用统计</td></tr>

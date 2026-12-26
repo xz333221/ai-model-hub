@@ -119,6 +119,8 @@ export function providerGlyph(endpoint) {
 
 export function providerName(endpoint) {
   const host = fmt.host(endpoint).toLowerCase()
+  if (host.includes('token-plan') && /aliyun/.test(host)) return '阿里云百炼 Token Plan'
+  if (host.startsWith('coding.dashscope')) return '阿里云百炼 Coding Plan'
   const table = [
     [/volces|ark/, '火山方舟'], [/minimax/, 'MiniMax'], [/deepseek/, 'DeepSeek'], [/agnes/, 'Agnes AI'],
     [/open-design|opendesign/, 'OpenDesign'], [/baidubce|qianfan/, '百度千帆'], [/openai/, 'OpenAI'],
@@ -127,6 +129,41 @@ export function providerName(endpoint) {
   ]
   for (const [re, name] of table) if (re.test(host)) return name
   return fmt.host(endpoint) || '未知供应商'
+}
+
+// 供应商 logo（@lobehub/icons-static-png dark 变体）按 hostname 映射
+const PROVIDER_ICONS = {
+  'api.openai.com': 'openai',
+  'api.anthropic.com': 'claude-color',
+  'api.deepseek.com': 'deepseek-color',
+  'generativelanguage.googleapis.com': 'gemini-color',
+  'api.x.ai': 'grok',
+  'api.llama-api.com': 'meta-color',
+  'integrate.api.nvidia.com': 'nvidia-color',
+  'api.mistral.ai': 'mistral-color',
+  'api.minimaxi.com': 'minimax-color',
+  'api.minimax.chat': 'minimax-color',
+  'api.moonshot.cn': 'kimi-color',
+  'open.bigmodel.cn': 'zhipu-color',
+  'dashscope.aliyuncs.com': 'qwen-color',
+  'coding.dashscope.aliyuncs.com': 'qwen-color',
+  'token-plan.cn-beijing.maas.aliyuncs.com': 'qwen-color',
+  'qianfan.baidubce.com': 'baidu-color',
+  'api.cohere.com': 'cohere-color',
+  'api.groq.com': 'groq',
+  'api.together.xyz': 'together-color',
+  'openrouter.ai': 'openrouter',
+  'opencode.ai': 'opencode',
+  'api.commandcode.ai': 'commandcode',
+  'apihub.agnes-ai.com': 'https://www.agnes-ai.com/images/logo-icon.png',
+  'ark.cn-beijing.volces.com': 'volcengine-color',
+}
+export function providerIconForEndpoint(endpoint) {
+  const host = fmt.host(endpoint).toLowerCase().replace(/:\d+$/, '')
+  const icon = PROVIDER_ICONS[host]
+  if (!icon) return ''
+  if (/^https?:/.test(icon)) return icon
+  return `https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png/dark/${icon}.png`
 }
 
 export const icons = {

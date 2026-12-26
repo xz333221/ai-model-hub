@@ -1,6 +1,6 @@
 // 模型矩阵：搜索/筛选、卡片与表格两种视图、详情抽屉、添加/编辑弹窗（复用 ai-model-form 的 AddModelForm）。
-import { defineComponent, computed, ref, h, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
-import { state, api, toast, fmt, providerGlyph, providerName } from '../core.js'
+import { defineComponent, computed, ref, reactive, h, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
+import { state, api, toast, fmt, providerGlyph, providerName, providerIconForEndpoint } from '../core.js'
 import { Icon, Modal, Drawer, Confirm, Empty, StatusPill, Sparkline } from '../ui.js'
 import { AddModelForm } from '/vendor/ai-model-form.mjs'
 
@@ -21,6 +21,11 @@ export const ModelsView = defineComponent({
     const editing = ref(null)
     const extra = ref({ planId: '', tags: '', notes: '', enabled: true })
     const busy = ref('')
+    const iconFailed = reactive({})
+    function providerIcon(endpoint) {
+      if (iconFailed[endpoint]) return ''
+      return providerIconForEndpoint(endpoint)
+    }
 
     const providers = computed(() => {
       const set = new Map()
@@ -182,7 +187,7 @@ export const ModelsView = defineComponent({
       q, providerFilter, statusFilter, planFilter, layout, providers, filtered, detail, probes,
       confirmDelete, showForm, editing, extra, busy, formComponent,
       planName, openDetail, test, setDefault, toggleEnabled, remove, openCreate, openEdit, lastCheckedText,
-      onFormSaved, setLayout, fmt, providerGlyph, providerName, state,
+      onFormSaved, setLayout, fmt, providerGlyph, providerName, providerIcon, iconFailed, providerIconForEndpoint, state,
     }
   },
   template: `
@@ -233,7 +238,10 @@ export const ModelsView = defineComponent({
         <article v-for="m in filtered" :key="m.id" class="card model" :class="{ off: !m.enabled, def: m.isDefault }">
           <div class="card-top">
             <div class="ident">
-              <span class="glyph">{{ providerGlyph(m.endpoint) }}</span>
+              <span class="glyph" :class="{ 'with-icon': providerIcon(m.endpoint) }">
+                <img v-if="providerIcon(m.endpoint)" :src="providerIcon(m.endpoint)" :alt="providerName(m.endpoint)" @error="iconFailed[m.endpoint] = true"/>
+                <template v-else>{{ providerGlyph(m.endpoint) }}</template>
+              </span>
               <div class="ident-text">
                 <h4 :title="m.name">{{ m.name }}</h4>
                 <span class="dim small">{{ providerName(m.endpoint) }}</span>
@@ -275,7 +283,15 @@ export const ModelsView = defineComponent({
                 <span v-if="!m.enabled" class="chip warn">停用</span>
               </td>
               <td><code class="mono">{{ m.model }}</code></td>
-              <td class="dim">{{ providerName(m.endpoint) }}</td>
+              <td class="dim">
+                <span class="prov-cell">
+                  <span class="glyph sm" :class="{ 'with-icon': providerIcon(m.endpoint) }">
+                    <img v-if="providerIcon(m.endpoint)" :src="providerIcon(m.endpoint)" :alt="providerName(m.endpoint)" @error="iconFailed[m.endpoint] = true"/>
+                    <template v-else>{{ providerGlyph(m.endpoint) }}</template>
+                  </span>
+                  {{ providerName(m.endpoint) }}
+                </span>
+              </td>
               <td class="dim">{{ m.planName || '—' }}</td>
               <td><StatusPill :ok="m.lastOk" :latency="m.lastLatencyMs" :testing="busy === m.id"/></td>
               <td class="num">{{ fmt.latency(m.lastLatencyMs) }}</td>
@@ -305,6 +321,15 @@ export const ModelsView = defineComponent({
           <section class="block">
             <h5>基础信息</h5>
             <dl class="kv">
+              <dt>供应商</dt><dd>
+                <span class="prov-cell">
+                  <span class="glyph sm" :class="{ 'with-icon': providerIcon(detail.endpoint) }">
+                    <img v-if="providerIcon(detail.endpoint)" :src="providerIcon(detail.endpoint)" :alt="providerName(detail.endpoint)" @error="iconFailed[detail.endpoint] = true"/>
+                    <template v-else>{{ providerGlyph(detail.endpoint) }}</template>
+                  </span>
+                  {{ providerName(detail.endpoint) }}
+                </span>
+              </dd>
               <dt>接口地址</dt><dd><code class="mono">{{ detail.endpoint }}</code></dd>
               <dt>模型 ID</dt><dd><code class="mono">{{ detail.model }}</code></dd>
               <dt>凭据</dt><dd>{{ detail.apiKeyMasked || '未配置' }}<span v-if="detail.hasAkSk" class="dim"> · 含 AK/SK</span></dd>

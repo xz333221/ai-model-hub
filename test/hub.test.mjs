@@ -151,6 +151,84 @@ test('登录鉴权、模型 CRUD、套餐、中心密钥与 OpenAI 兼容转发�
   }
 })
 
+test('GET /v1/sync/models：返回启用且密钥允许的模型完整配置（含上游 apiKey 原文）', async () => {
+  const { base, db, server } = await startHub()
+  try {
+    const login = await (await fetch(`${base}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-password' }),
+    })).json()
+    const admin = { 'Content-Type': 'application/json', 'x-admin-token': login.token }
+
+    const plan = await (await fetch(`${base}/api/plans`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({ name: 'Token Plan' }),
+    })).json()
+    const m1 = await (await fetch(`${base}/api/models`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({
+        name: 'Qwen Max', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-max',
+        apiKey: 'sk-upstream-1', accessKeyId: 'ak-1', secretAccessKey: 'sk-secret-1',
+        planId: plan.plan.id, tags: ['主力', '国内'], isDefault: true,
+      }),
+    })).json()
+    const m2 = await (await fetch(`${base}/api/models`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({
+        name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-upstream-2',
+      }),
+    })).json()
+    // 停用的模型不返回
+    await fetch(`${base}/api/models/${m2.model.id}`, {
+      method: 'PATCH', headers: admin, body: JSON.stringify({ enabled: false }),
+    })
+
+    // 缺少 models:read 权限被拒
+    const noScopeKey = await (await fetch(`${base}/api/keys`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ name: 'chat-only', scopes: ['chat:invoke'] }),
+    })).json()
+    assert.equal((await fetch(`${base}/v1/sync/models`, {
+      headers: { Authorization: `Bearer ${noScopeKey.key}` },
+    })).status, 403)
+
+    // 允许全部模型的密钥
+    const keyAll = await (await fetch(`${base}/api/keys`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ name: 'g-ai', scopes: ['models:read'] }),
+    })).json()
+    const all = await (await fetch(`${base}/v1/sync/models`, {
+      headers: { Authorization: `Bearer ${keyAll.key}` },
+    })).json()
+    assert.equal(all.object, 'list')
+    assert.equal(all.models.length, 1)
+    assert.deepEqual(all.models[0], {
+      hub_id: String(m1.model.id),
+      name: 'Qwen Max',
+      endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen-max',
+      apiKey: 'sk-upstream-1',
+      accessKeyId: 'ak-1',
+      secretAccessKey: 'sk-secret-1',
+      isDefault: true,
+      enabled: true,
+      tags: ['主力', '国内'],
+      planName: 'Token Plan',
+    })
+
+    // allow_models 限制生效
+    const limited = await (await fetch(`${base}/api/keys`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({ name: 'limited', scopes: ['models:read'], allowModels: String(m2.model.id) }),
+    })).json()
+    const empty = await (await fetch(`${base}/v1/sync/models`, {
+      headers: { Authorization: `Bearer ${limited.key}` },
+    })).json()
+    assert.equal(empty.models.length, 0)
+    db.close()
+  } finally {
+    server.close()
+  }
+})
+
 test('IP 白名单：开启后只放行白名单内 IP，回环始终放行', async () => {
   const { base, db, server } = await startHub()
   try {
