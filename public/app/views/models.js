@@ -2,18 +2,18 @@
 import { defineComponent, computed, ref, reactive, h, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
 import { state, api, toast, fmt, providerGlyph, providerName, providerIconForEndpoint, providerIconNameForEndpoint } from '../core.js'
 import { Icon, Modal, Drawer, Confirm, Empty, StatusPill, Sparkline } from '../ui.js'
-import { AddModelForm } from '/vendor/ai-model-form.mjs'
+import { AddModelForm, SavedModelList } from '/vendor/ai-model-form.mjs'
 
 export const ModelsView = defineComponent({
   name: 'ModelsView',
-  components: { Icon, Modal, Drawer, Confirm, Empty, StatusPill, Sparkline },
+  components: { Icon, Modal, Drawer, Confirm, Empty, StatusPill, Sparkline, SavedModelList },
   emits: ['changed'],
   setup(_props, { emit }) {
     const q = ref('')
     const providerFilter = ref('')
     const statusFilter = ref('')
     const planFilter = ref('')
-    const layout = ref(localStorage.getItem('hub_models_layout') || 'grid')
+    const layout = ref(localStorage.getItem('hub_models_layout_v2') || 'list')
     const detail = ref(null)
     const probes = ref([])
     const confirmDelete = ref(null)
@@ -152,7 +152,37 @@ export const ModelsView = defineComponent({
 
     function setLayout(v) {
       layout.value = v
-      localStorage.setItem('hub_models_layout', v)
+      localStorage.setItem('hub_models_layout_v2', v)
+    }
+
+    // SavedModelList 变更后刷新 hub 的 state.models，让卡片/表格/总览同步
+    async function onListSave(e) {
+      await reload()
+      toast(e?.isEdit ? '已保存模型配置' : '已添加模型', 'ok')
+    }
+    async function onListDelete() {
+      await reload()
+      toast('已删除模型', 'ok')
+    }
+    async function onListCopy() {
+      await reload()
+      toast('已复制模型配置', 'ok')
+    }
+    async function onListImport(e) {
+      await reload()
+      toast(e?.imported ? `已导入 ${e.imported} 个模型${e.skipped ? `，跳过 ${e.skipped} 个` : ''}` : '没有可导入的新模型', e?.imported ? 'ok' : 'bad')
+    }
+    async function onListSetDefault(e) {
+      await reload()
+      if (!e?.auto) toast('已设为默认模型', 'ok')
+    }
+    async function onListReorder() {
+      await reload()
+    }
+    async function onListAutoSwitch(e) {
+      await reload()
+      const name = e?.to?.displayName || e?.to?.modelName || ''
+      if (name) toast(`默认模型不可用，已自动切换到 ${name}`, 'ok')
     }
 
     // 从总览页跳转过来时直接打开某个模型的详情
@@ -187,7 +217,8 @@ export const ModelsView = defineComponent({
       q, providerFilter, statusFilter, planFilter, layout, providers, filtered, detail, probes,
       confirmDelete, showForm, editing, extra, busy, formComponent,
       planName, openDetail, test, setDefault, toggleEnabled, remove, openCreate, openEdit, lastCheckedText,
-      onFormSaved, setLayout, fmt, providerGlyph, providerName, providerIcon, iconFailed, providerIconForEndpoint, state,
+      onFormSaved, setLayout, onListSave, onListDelete, onListCopy, onListImport, onListSetDefault, onListReorder, onListAutoSwitch,
+      fmt, providerGlyph, providerName, providerIcon, iconFailed, providerIconForEndpoint, state,
     }
   },
   template: `
@@ -195,19 +226,22 @@ export const ModelsView = defineComponent({
       <header class="page-head">
         <div>
           <h2>模型</h2>
-          <p class="dim">共 {{ state.models.length }} 个模型 · 显示 {{ filtered.length }} 个</p>
+          <p class="dim">共 {{ state.models.length }} 个模型<span v-if="layout !== 'list'"> · 显示 {{ filtered.length }} 个</span></p>
         </div>
         <div class="row gap">
           <div class="seg">
+            <button :class="{ on: layout === 'list' }" @click="setLayout('list')">标准列表</button>
             <button :class="{ on: layout === 'grid' }" @click="setLayout('grid')">卡片</button>
             <button :class="{ on: layout === 'table' }" @click="setLayout('table')">表格</button>
           </div>
-          <button class="hbtn ghost" @click="$emit('test-all')"><Icon name="bolt" :size="15"/>全部检测</button>
-          <button class="hbtn primary" @click="openCreate"><Icon name="plus" :size="15"/>添加模型</button>
+          <template v-if="layout !== 'list'">
+            <button class="hbtn ghost" @click="$emit('test-all')"><Icon name="bolt" :size="15"/>全部检测</button>
+            <button class="hbtn primary" @click="openCreate"><Icon name="plus" :size="15"/>添加模型</button>
+          </template>
         </div>
       </header>
 
-      <div class="filters">
+      <div v-if="layout !== 'list'" class="filters">
         <label class="hfield grow">
           <Icon name="search" :size="15"/>
           <input v-model="q" placeholder="搜索名称、模型 ID、接口地址、套餐、标签" />
@@ -229,7 +263,21 @@ export const ModelsView = defineComponent({
         </select>
       </div>
 
-      <Empty v-if="!filtered.length" icon="cpu" title="没有匹配的模型"
+      <SavedModelList
+        v-if="layout === 'list'"
+        api-base="/api/ai-model"
+        theme="dark"
+        locale="zh-CN"
+        @save="onListSave"
+        @delete="onListDelete"
+        @copy="onListCopy"
+        @import="onListImport"
+        @set-default="onListSetDefault"
+        @reorder="onListReorder"
+        @auto-switch="onListAutoSwitch"
+      />
+
+      <Empty v-else-if="!filtered.length" icon="cpu" title="没有匹配的模型"
              hint="调整筛选条件，或者点右上角添加一个模型">
         <button class="hbtn primary" @click="openCreate"><Icon name="plus" :size="15"/>添加模型</button>
       </Empty>

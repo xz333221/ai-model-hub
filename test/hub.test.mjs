@@ -294,3 +294,122 @@ test('登录限流：连续失败后被限流', async () => {
     server.close()
   }
 })
+
+test('SavedModelList 适配路由：复制、删除、单测、额度、排序、导入导出', async () => {
+  const upstream = await startUpstream()
+  const { base, db, server } = await startHub()
+  try {
+    const login = await (await fetch(`${base}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-password' }),
+    })).json()
+    const admin = { 'Content-Type': 'application/json', 'x-admin-token': login.token }
+
+    // 未登录访问新增路由均返回 401
+    for (const [method, path] of [
+      ['GET', '/api/ai-model/models/saved'],
+      ['GET', '/api/ai-model/models/export'],
+      ['POST', '/api/ai-model/models/reorder'],
+      ['POST', '/api/ai-model/models/import'],
+      ['DELETE', '/api/ai-model/models/1'],
+      ['POST', '/api/ai-model/models/1/copy'],
+      ['POST', '/api/ai-model/models/1/test'],
+      ['GET', '/api/ai-model/models/1/quota'],
+    ]) {
+      assert.equal((await fetch(`${base}${path}`, { method })).status, 401, `${method} ${path}`)
+    }
+
+    const endpoint = `http://127.0.0.1:${upstream.port}/v1`
+    const a = await (await fetch(`${base}/api/ai-model/models`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({ endpoint, modelName: 'demo-a', displayName: 'Model A', apiKey: 'sk-upstream-secret' }),
+    })).json()
+    assert.ok(a.id)
+    const b = await (await fetch(`${base}/api/ai-model/models`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({ endpoint, modelName: 'demo-b', displayName: 'Model B', apiKey: 'sk-upstream-secret' }),
+    })).json()
+    assert.notEqual(a.id, b.id)
+    assert.ok(!JSON.stringify(a).includes('sk-upstream-secret'))
+
+    // saved 列表
+    const saved = await (await fetch(`${base}/api/ai-model/models/saved`, { headers: admin })).json()
+    assert.equal(saved.models.length, 2)
+    assert.equal(saved.models[0].displayName, 'Model A')
+
+    // 单个测试（用库里的 key）并记录探测结果
+    const tested = await (await fetch(`${base}/api/ai-model/models/${a.id}/test`, { method: 'POST', headers: admin })).json()
+    assert.equal(tested.ok, true)
+    assert.equal(typeof tested.latencyMs, 'number')
+    assert.equal(upstream.seen.at(-1).auth, 'Bearer sk-upstream-secret')
+    const rowA = db.prepare('SELECT last_ok FROM models WHERE id = ?').get(String(a.id))
+    assert.equal(rowA.last_ok, 1)
+    assert.equal((await fetch(`${base}/api/ai-model/models/99999/test`, { method: 'POST', headers: admin })).status, 404)
+
+    // 额度：不支持的供应商返回 { ok: true, supported: false }
+    const quota = await (await fetch(`${base}/api/ai-model/models/${a.id}/quota`, { headers: admin })).json()
+    assert.deepEqual(quota, { ok: true, supported: false })
+
+    // 复制：带上原 key，不抢默认
+    const copied = await (await fetch(`${base}/api/ai-model/models/${a.id}/copy`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ displayName: 'Model A 副本' }),
+    })).json()
+    assert.ok(copied.id)
+    assert.equal(copied.model.displayName, 'Model A 副本')
+    assert.equal(copied.model.isDefault, false)
+    const copyTest = await (await fetch(`${base}/api/ai-model/models/${copied.id}/test`, { method: 'POST', headers: admin })).json()
+    assert.equal(copyTest.ok, true)
+    assert.equal(upstream.seen.at(-1).auth, 'Bearer sk-upstream-secret')
+
+    // 排序：传完整 ids
+    const reorder = await fetch(`${base}/api/ai-model/models/reorder`, {
+      method: 'POST', headers: admin,
+      body: JSON.stringify({ ids: [copied.id, b.id, a.id] }),
+    })
+    assert.equal(reorder.status, 200)
+    const reordered = await (await fetch(`${base}/api/ai-model/models/saved`, { headers: admin })).json()
+    assert.deepEqual(reordered.models.map(m => m.id), [copied.id, b.id, a.id])
+    const badOrder = await fetch(`${base}/api/ai-model/models/reorder`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ ids: [a.id] }),
+    })
+    assert.equal(badOrder.status, 400)
+
+    // 导出：含明文 key 与 models 数组
+    const exported = await (await fetch(`${base}/api/ai-model/models/export`, { headers: admin })).json()
+    assert.equal(exported.version, 1)
+    assert.ok(exported.exportedAt)
+    assert.equal(exported.models.length, 3)
+    const expA = exported.models.find(m => m.displayName === 'Model A')
+    assert.equal(expA.endpoint, endpoint)
+    assert.equal(expA.displayName, 'Model A')
+    assert.equal(expA.apiKey, 'sk-upstream-secret')
+    assert.equal(typeof expA.isDefault, 'boolean')
+
+    // 删除
+    const del = await (await fetch(`${base}/api/ai-model/models/${b.id}`, { method: 'DELETE', headers: admin })).json()
+    assert.equal(del.message, '删除成功')
+    assert.equal((await fetch(`${base}/api/ai-model/models/${b.id}`, { method: 'DELETE', headers: admin })).status, 404)
+    const afterDel = await (await fetch(`${base}/api/ai-model/models/saved`, { headers: admin })).json()
+    assert.equal(afterDel.models.length, 2)
+
+    // 导入：导出的 3 条中 2 条已存在跳过、被删的 1 条重新导入
+    const imp = await (await fetch(`${base}/api/ai-model/models/import`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ models: exported.models }),
+    })).json()
+    assert.equal(imp.imported, 1)
+    assert.equal(imp.skipped, 2)
+    const afterImp = await (await fetch(`${base}/api/ai-model/models/saved`, { headers: admin })).json()
+    assert.equal(afterImp.models.length, 3)
+    const impAgain = await (await fetch(`${base}/api/ai-model/models/import`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ models: exported.models }),
+    })).json()
+    assert.equal(impAgain.imported, 0)
+    assert.equal(impAgain.skipped, 3)
+    assert.equal((await fetch(`${base}/api/ai-model/models/import`, {
+      method: 'POST', headers: admin, body: JSON.stringify({ nope: true }),
+    })).status, 400)
+    db.close()
+  } finally {
+    server.close(); upstream.server.close()
+  }
+})

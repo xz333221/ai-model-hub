@@ -3,7 +3,7 @@ import express from 'express'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createAiModelMiddleware } from 'ai-model-form'
+import { createAiModelMiddleware, queryModelQuota } from 'ai-model-form'
 import { openDb, hashPassword, verifyPassword, modelFromRow } from './db.mjs'
 import { createHubStore } from './store.mjs'
 import { probeModel, probeMany } from './probe.mjs'
@@ -168,9 +168,75 @@ export function createApp(options = {}) {
   })
   admin.get('/models/:id/probes', (req, res) => res.json({ probes: store.listProbes(req.params.id, 60) }))
 
-  // —— ai-model-form 组件兼容路由（AddModelForm 用）——
+  // —— ai-model-form 组件兼容路由（AddModelForm / SavedModelList 用）——
+  // 注意：/models/reorder、/models/export、/models/import、/models/saved 必须放在 /models/:id 之前
   admin.get('/ai-model/models/saved', (_req, res) => {
     res.json({ models: store.listModels().map(toFormModel) })
+  })
+  admin.get('/ai-model/models/export', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM models ORDER BY sort_order ASC, created_at ASC').all()
+    res.json({
+      version: 1,
+      exportedAt: now(),
+      models: rows.map(r => ({
+        endpoint: r.endpoint,
+        modelName: r.model,
+        displayName: r.name,
+        apiKey: r.api_key || '',
+        ...(r.access_key_id
+          ? { accessKeyId: r.access_key_id, secretAccessKey: r.secret_access_key || '' }
+          : {}),
+        isDefault: Boolean(r.is_default),
+      })),
+    })
+  })
+  admin.post('/ai-model/models/import', (req, res) => {
+    const body = req.body
+    const list = Array.isArray(body) ? body : (Array.isArray(body?.models) ? body.models : null)
+    if (!list) return res.status(400).json({ message: '导入数据格式不正确：缺少 models 数组' })
+    const rows = db.prepare('SELECT endpoint, model, api_key FROM models').all()
+    const seen = new Set(rows.map(r => `${String(r.endpoint || '').replace(/\/+$/, '')}\u0000${r.model}\u0000${r.api_key || ''}`))
+    let imported = 0
+    let skipped = 0
+    let madeDefault = false
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) { skipped += 1; continue }
+      const endpoint = String(item.endpoint || '').trim().replace(/\/+$/, '')
+      const modelName = String(item.modelName || '').trim()
+      if (!endpoint || !modelName) { skipped += 1; continue }
+      const apiKey = typeof item.apiKey === 'string' ? item.apiKey : ''
+      const dedupeKey = `${endpoint}\u0000${modelName}\u0000${apiKey}`
+      if (seen.has(dedupeKey)) { skipped += 1; continue }
+      const wantDefault = item.isDefault === true && !madeDefault
+      try {
+        store.saveModel({
+          name: String(item.displayName || modelName).trim() || modelName,
+          endpoint,
+          model: modelName,
+          apiKey,
+          accessKeyId: typeof item.accessKeyId === 'string' ? item.accessKeyId : '',
+          secretAccessKey: typeof item.secretAccessKey === 'string' ? item.secretAccessKey : '',
+          planId: typeof item.planId === 'string' ? item.planId : '',
+          tags: Array.isArray(item.tags) ? item.tags : undefined,
+          notes: typeof item.notes === 'string' ? item.notes : undefined,
+          isDefault: wantDefault,
+        })
+        seen.add(dedupeKey)
+        imported += 1
+        if (wantDefault) madeDefault = true
+      } catch {
+        skipped += 1
+      }
+    }
+    res.json({ imported, skipped, models: store.listModels().map(toFormModel) })
+  })
+  admin.post('/ai-model/models/reorder', (req, res) => {
+    const rawIds = req.body?.ids
+    if (!Array.isArray(rawIds)) return res.status(400).json({ message: '缺少必填参数: ids' })
+    try {
+      store.reorder(rawIds.map(String))
+      res.json({ ok: true, message: '排序已保存' })
+    } catch (e) { res.status(400).json({ message: e.message }) }
   })
   admin.get('/ai-model/provider-credential', (req, res) => {
     const cred = store.getProviderCredential(req.query?.endpoint)
@@ -189,9 +255,57 @@ export function createApp(options = {}) {
       res.json({ id: Number(m.id), message: '更新成功', model: toFormModel(m) })
     } catch (e) { res.status(400).json({ message: e.message }) }
   })
+  admin.delete('/ai-model/models/:id', (req, res) => {
+    if (!store.deleteModel(req.params.id)) return res.status(404).json({ message: '模型不存在' })
+    const def = db.prepare('SELECT id FROM models WHERE is_default = 1 LIMIT 1').get()
+    res.json({ message: '删除成功', defaultId: def ? Number(def.id) : null })
+  })
   admin.post('/ai-model/models/:id/default', (req, res) => {
     if (!store.setDefault(req.params.id)) return res.status(404).json({ message: '模型不存在' })
     res.json({ id: Number(req.params.id), message: '已设为默认' })
+  })
+  admin.post('/ai-model/models/:id/copy', (req, res) => {
+    const source = store.getModelRow(req.params.id)
+    if (!source) return res.status(404).json({ message: '模型不存在' })
+    const bodyName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : ''
+    const displayName = bodyName || `${source.name || source.model} 副本`
+    let tags = []
+    try { tags = JSON.parse(source.tags || '[]') } catch { tags = [] }
+    try {
+      const m = store.saveModel({
+        name: displayName,
+        endpoint: source.endpoint,
+        model: source.model,
+        apiKey: source.api_key,
+        accessKeyId: source.access_key_id || '',
+        secretAccessKey: source.secret_access_key || '',
+        planId: source.plan_id || '',
+        planName: source.plan_name || '',
+        tags: Array.isArray(tags) ? tags : [],
+        notes: source.notes || '',
+        enabled: Boolean(source.enabled),
+        isDefault: false,
+      })
+      res.status(201).json({ id: Number(m.id), message: '复制成功', model: toFormModel(m) })
+    } catch (e) { res.status(400).json({ message: e.message }) }
+  })
+  admin.post('/ai-model/models/:id/test', async (req, res) => {
+    const row = store.getModelRow(req.params.id)
+    if (!row) return res.status(404).json({ ok: false, message: '模型不存在' })
+    const result = await probeModel({ endpoint: row.endpoint, modelName: row.model, apiKey: row.api_key })
+    store.recordProbe(row.id, result.ok, result.latencyMs, result.ok ? '' : result.message)
+    res.json({ id: Number(row.id), ...result })
+  })
+  admin.get('/ai-model/models/:id/quota', async (req, res) => {
+    const row = store.getModelRow(req.params.id)
+    if (!row) return res.status(404).json({ ok: false, message: '模型不存在' })
+    const result = await queryModelQuota({
+      endpoint: row.endpoint,
+      apiKey: row.api_key || '',
+      accessKeyId: row.access_key_id || '',
+      secretAccessKey: row.secret_access_key || '',
+    })
+    res.json(result)
   })
   admin.post('/ai-model/test', async (req, res) => {
     const b = req.body || {}

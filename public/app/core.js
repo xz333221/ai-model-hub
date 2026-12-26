@@ -22,6 +22,20 @@ export const auth = {
   set token(v) { v ? sessionStorage.setItem(TOKEN_KEY, v) : sessionStorage.removeItem(TOKEN_KEY) },
 }
 
+// 包内组件（ai-model-form 的 SavedModelList / AddModelForm）直接调用原生 fetch，
+// 不会带管理端 token；这里统一给同源 /api/ 请求补 x-admin-token（登录接口除外）。
+const nativeFetch = window.fetch.bind(window)
+window.fetch = (input, init) => {
+  const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.href : '')
+  const token = auth.token
+  if (token && rawUrl.startsWith('/api/') && !rawUrl.startsWith('/api/admin/')) {
+    const headers = new Headers(init?.headers || {})
+    if (!headers.has('x-admin-token')) headers.set('x-admin-token', token)
+    return nativeFetch(input, { ...(init || {}), headers })
+  }
+  return nativeFetch(input, init)
+}
+
 export class ApiError extends Error {
   constructor(message, status, data) {
     super(message)
