@@ -1,6 +1,6 @@
 // 模型矩阵：搜索/筛选、卡片与表格两种视图、详情抽屉、添加/编辑弹窗（复用 ai-model-form 的 AddModelForm）。
 import { defineComponent, computed, ref, reactive, h, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
-import { state, api, toast, fmt, providerGlyph, providerName, providerIconForEndpoint } from '../core.js'
+import { state, api, toast, fmt, providerGlyph, providerName, providerIconForEndpoint, providerIconNameForEndpoint } from '../core.js'
 import { Icon, Modal, Drawer, Confirm, Empty, StatusPill, Sparkline } from '../ui.js'
 import { AddModelForm } from '/vendor/ai-model-form.mjs'
 
@@ -177,7 +177,7 @@ export const ModelsView = defineComponent({
           hasAkSk: editing.value.hasAkSk,
         } : null,
         savedModels: state.models.map(m => ({ endpoint: m.endpoint, modelName: m.model, displayName: m.name })),
-        savedProviders: [...new Set(state.models.map(m => m.endpoint))].map(endpoint => ({ endpoint, label: providerName(endpoint), icon: '' })),
+        savedProviders: [...new Set(state.models.map(m => m.endpoint))].map(endpoint => ({ endpoint, label: providerName(endpoint), icon: providerIconNameForEndpoint(endpoint) })),
         onSave: onFormSaved,
         onCancel: () => { showForm.value = false },
       }),
