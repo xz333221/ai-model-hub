@@ -45,7 +45,7 @@ test('translateRequest：system 字符串/块数组、参数透传与忽略字�
   assert.equal(s2.stream_options, undefined)
 })
 
-test('translateRequest：tool_use / tool_result 往返、错误前缀与 thinking 丢弃', () => {
+test('translateRequest：tool_use / tool_result 往返、错误前缀与 thinking → reasoning_content', () => {
   const out = translateRequest({
     model: 'm',
     messages: [
@@ -79,6 +79,7 @@ test('translateRequest：tool_use / tool_result 往返、错误前缀与 thinkin
   const assistant = out.messages[1]
   assert.equal(assistant.role, 'assistant')
   assert.equal(assistant.content, '我来读')
+  assert.equal(assistant.reasoning_content, '内部思考')
   assert.equal(assistant.tool_calls.length, 1)
   assert.equal(assistant.tool_calls[0].id, 'toolu_1')
   assert.equal(assistant.tool_calls[0].type, 'function')
@@ -88,10 +89,74 @@ test('translateRequest：tool_use / tool_result 往返、错误前缀与 thinkin
   assert.deepEqual(out.messages[2], { role: 'tool', tool_call_id: 'toolu_1', content: '文件内容' })
   assert.deepEqual(out.messages[3], { role: 'tool', tool_call_id: 'toolu_2', content: 'Error: 不存在' })
   assert.deepEqual(out.messages[4], { role: 'user', content: '继续' })
-  // thinking 被丢弃
-  assert.deepEqual(out.messages[5], { role: 'assistant', content: '好的' })
-  assert.ok(!JSON.stringify(out).includes('内部思考'))
-  assert.ok(!JSON.stringify(out).includes('redacted'))
+  // redacted_thinking 聚合为 reasoning_content 占位符
+  assert.deepEqual(out.messages[5], { role: 'assistant', content: '好的', reasoning_content: '[redacted thinking]' })
+  assert.ok(!JSON.stringify(out).includes('xyz'))
+})
+
+test('translateRequest：tool_result 中的图片抽成后续 user 消息，工具消息只留文本', () => {
+  const out = translateRequest({
+    model: 'm',
+    messages: [
+      { role: 'user', content: '看下截图' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', id: 'toolu_read', name: 'Read', input: { path: 'shot.png' } },
+          { type: 'tool_use', id: 'toolu_ls', name: 'ls', input: {} },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'toolu_read',
+            content: [
+              { type: 'text', text: '截图内容' },
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+              { type: 'image', source: { type: 'url', url: 'https://example.com/shot.png' } },
+            ],
+          },
+          { type: 'tool_result', tool_use_id: 'toolu_ls', content: 'a.txt\nb.txt' },
+          { type: 'text', text: '继续分析' },
+        ],
+      },
+    ],
+  })
+  // 并行 tool_result 相邻输出，role:tool 只保留文本
+  assert.deepEqual(out.messages[2], { role: 'tool', tool_call_id: 'toolu_read', content: '截图内容' })
+  assert.deepEqual(out.messages[3], { role: 'tool', tool_call_id: 'toolu_ls', content: 'a.txt\nb.txt' })
+  // 图片紧跟 tool 消息，合成一条 user 消息，排在本轮普通文本之前
+  assert.deepEqual(out.messages[4], {
+    role: 'user',
+    content: [
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+      { type: 'image_url', image_url: { url: 'https://example.com/shot.png' } },
+    ],
+  })
+  assert.deepEqual(out.messages[5], { role: 'user', content: '继续分析' })
+  assert.ok(!JSON.stringify(out.messages.slice(2)).includes('[image]'))
+})
+
+test('translateRequest：assistant 带 thinking + tool_calls 时写 reasoning_content', () => {
+  const out = translateRequest({
+    messages: [
+      { role: 'user', content: '读文件' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: '先读文件' },
+          { type: 'thinking', thinking: '再分析' },
+          { type: 'tool_use', id: 'toolu_1', name: 'read_file', input: {} },
+        ],
+      },
+    ],
+  })
+  const msg = out.messages[1]
+  assert.equal(msg.content, null)
+  assert.equal(msg.reasoning_content, '先读文件\n再分析')
+  assert.equal(msg.tool_calls.length, 1)
 })
 
 test('translateRequest：图片 base64 / url、纯字符串透传与 tools/tool_choice', () => {
@@ -162,7 +227,25 @@ test('translateResponse：文本 + tool_calls、stop_reason 映射与 usage', ()
   assert.deepEqual(res.content[0], { type: 'text', text: '先查一下' })
   assert.deepEqual(res.content[1], { type: 'tool_use', id: 'call_1', name: 'get_weather', input: { city: '上海' } })
   assert.deepEqual(res.content[2], { type: 'tool_use', id: 'call_2', name: 'noop', input: {} })
-  assert.deepEqual(res.usage, { input_tokens: 10, output_tokens: 4, cache_read_input_tokens: 3 })
+  // Anthropic 口径：input_tokens 不含缓存命中部分
+  assert.deepEqual(res.usage, { input_tokens: 7, output_tokens: 4, cache_read_input_tokens: 3 })
+
+  // 流式与非流式共用 translateUsage
+  const tr = createAnthropicStreamTranslator({ model: 'demo-model' })
+  tr.start()
+  tr.push({ choices: [{ delta: { content: 'hi' } }] })
+  tr.push({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 3 } } })
+  const finishEvents = tr.finish()
+  const delta = finishEvents.find(e => e.type === 'message_delta')
+  assert.deepEqual(delta.data.usage, { input_tokens: 7, output_tokens: 4, cache_read_input_tokens: 3 })
+
+  // cached 超过 prompt 时 input_tokens 不为负
+  const zero = translateResponse({
+    choices: [{ message: { content: 'x' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 2, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 5 } },
+  })
+  assert.equal(zero.usage.input_tokens, 0)
+  assert.equal(zero.usage.cache_read_input_tokens, 5)
 
   assert.equal(mapStopReason('stop'), 'end_turn')
   assert.equal(mapStopReason('length'), 'max_tokens')
@@ -330,7 +413,7 @@ test('/v1/messages：非流式、流式、claude 兜底、count_tokens、错误�
     assert.equal(msg.role, 'assistant')
     assert.equal(msg.stop_reason, 'end_turn')
     assert.deepEqual(msg.content, [{ type: 'text', text: '好' }])
-    assert.equal(msg.usage.input_tokens, 10)
+    assert.equal(msg.usage.input_tokens, 8)
     assert.equal(msg.usage.output_tokens, 3)
     assert.equal(msg.usage.cache_read_input_tokens, 2)
     const seen1 = upstream.seen.at(-1)

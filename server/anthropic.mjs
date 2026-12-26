@@ -63,23 +63,31 @@ function imageUrlFromSource(source) {
   return ''
 }
 
-function toolResultText(block) {
+function toolResultParts(block) {
   let text = ''
+  const images = []
   if (typeof block.content === 'string') {
     text = block.content
   } else if (Array.isArray(block.content)) {
-    text = block.content.map(c => {
-      if (typeof c === 'string') return c
-      if (!c || typeof c !== 'object') return ''
-      if (c.type === 'text') return c.text || ''
-      if (c.type === 'image') return '[image]'
-      return ''
-    }).filter(Boolean).join('\n')
+    const texts = []
+    for (const c of block.content) {
+      if (typeof c === 'string') {
+        if (c) texts.push(c)
+      } else if (!c || typeof c !== 'object') {
+        continue
+      } else if (c.type === 'text') {
+        if (c.text) texts.push(c.text)
+      } else if (c.type === 'image') {
+        const url = imageUrlFromSource(c.source)
+        if (url) images.push(url)
+      }
+    }
+    text = texts.join('\n')
   } else if (block.content != null) {
     text = String(block.content)
   }
   if (block.is_error) text = text ? `Error: ${text}` : 'Error'
-  return text
+  return { text, images }
 }
 
 function translateToolChoice(choice) {
@@ -119,6 +127,8 @@ export function translateRequest(body = {}, options = {}) {
     if (role === 'assistant') {
       let text = ''
       const toolCalls = []
+      const reasoningParts = []
+      let hasReasoning = false
       for (const b of blocks) {
         if (!b || typeof b !== 'object') continue
         if (b.type === 'text') {
@@ -132,11 +142,17 @@ export function translateRequest(body = {}, options = {}) {
               arguments: JSON.stringify(b.input ?? {}),
             },
           })
+        } else if (b.type === 'thinking') {
+          hasReasoning = true
+          if (typeof b.thinking === 'string' && b.thinking) reasoningParts.push(b.thinking)
+        } else if (b.type === 'redacted_thinking') {
+          hasReasoning = true
+          reasoningParts.push('[redacted thinking]')
         }
-        // thinking / redacted_thinking 一律丢弃
       }
       const msg = { role: 'assistant', content: text || (toolCalls.length ? null : '') }
       if (toolCalls.length) msg.tool_calls = toolCalls
+      if (hasReasoning) msg.reasoning_content = reasoningParts.join('\n')
       messages.push(msg)
       continue
     }
@@ -144,6 +160,7 @@ export function translateRequest(body = {}, options = {}) {
     // user
     const parts = []
     const toolMessages = []
+    const toolMediaParts = []
     for (const b of blocks) {
       if (!b || typeof b !== 'object') continue
       if (b.type === 'text') {
@@ -152,16 +169,20 @@ export function translateRequest(body = {}, options = {}) {
         const url = imageUrlFromSource(b.source)
         if (url) parts.push({ type: 'image_url', image_url: { url } })
       } else if (b.type === 'tool_result') {
+        const { text, images } = toolResultParts(b)
         toolMessages.push({
           role: 'tool',
           tool_call_id: b.tool_use_id || '',
-          content: toolResultText(b),
+          content: text,
         })
+        for (const url of images) toolMediaParts.push({ type: 'image_url', image_url: { url } })
       }
       // thinking / redacted_thinking 丢弃
     }
     // tool 消息必须紧跟在带 tool_calls 的 assistant 消息之后
     for (const tm of toolMessages) messages.push(tm)
+    // Chat tool 消息不能带图片：抽出的媒体紧跟 tool 消息补发，排在本轮普通用户内容之前
+    if (toolMediaParts.length) messages.push({ role: 'user', content: toolMediaParts })
     if (parts.length) {
       const allText = parts.every(p => p.type === 'text')
       if (allText) {
@@ -222,12 +243,15 @@ function parseToolArguments(raw) {
 
 function translateUsage(openaiUsage) {
   const u = openaiUsage && typeof openaiUsage === 'object' ? openaiUsage : {}
+  const promptTokens = Number(u.prompt_tokens) || 0
+  const cached = typeof u.prompt_tokens_details?.cached_tokens === 'number'
+    ? u.prompt_tokens_details.cached_tokens
+    : null
   const usage = {
-    input_tokens: Number(u.prompt_tokens) || 0,
+    input_tokens: Math.max(0, promptTokens - (cached ?? 0)),
     output_tokens: Number(u.completion_tokens) || 0,
   }
-  const cached = u.prompt_tokens_details?.cached_tokens
-  if (typeof cached === 'number') usage.cache_read_input_tokens = cached
+  if (cached != null) usage.cache_read_input_tokens = cached
   return usage
 }
 
