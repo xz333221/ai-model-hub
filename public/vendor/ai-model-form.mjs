@@ -1,4 +1,4 @@
-import { computed as K, openBlock as u, createElementBlock as f, normalizeStyle as _e, normalizeClass as P, Fragment as Ce, renderList as Re, ref as k, watch as we, createElementVNode as n, toDisplayString as y, unref as v, createVNode as g, withDirectives as ve, withKeys as pe, withModifiers as O, vModelText as Ee, createCommentVNode as M, createBlock as ee, createTextVNode as W, vModelDynamic as Pt, vShow as pt, Transition as Je, withCtx as Xe, onMounted as Dt, onBeforeUnmount as qt, Teleport as Tt, nextTick as Bt } from "/vendor/vue.esm-browser.prod.js";
+import { computed as K, openBlock as u, createElementBlock as f, normalizeStyle as _e, normalizeClass as P, Fragment as Ce, renderList as Re, ref as k, watch as we, createElementVNode as n, toDisplayString as y, unref as v, createVNode as g, withDirectives as ve, withKeys as pe, withModifiers as O, vModelText as Ee, createCommentVNode as M, createBlock as ee, createTextVNode as W, vModelDynamic as Pt, vShow as pt, Transition as Je, withCtx as Xe, onMounted as Dt, onBeforeUnmount as Tt, Teleport as qt, nextTick as Bt } from "/vendor/vue.esm-browser.prod.js";
 const Lt = {
   // Navigation / Actions
   plus: ["M12 5v14M5 12h14"],
@@ -398,12 +398,12 @@ const Lt = {
 }, He = {
   "zh-CN": Ht,
   "en-US": $t
-}, mt = Object.keys(He), qe = "zh-CN";
+}, mt = Object.keys(He), Te = "zh-CN";
 function $e(m) {
-  return m && He[m] ? m : qe;
+  return m && He[m] ? m : Te;
 }
 function ft(m) {
-  const S = K(() => He[$e(m.value)] || He[qe]);
+  const S = K(() => He[$e(m.value)] || He[Te]);
   function b(w) {
     const c = w.split(".");
     let Q = S.value;
@@ -431,9 +431,9 @@ const tt = [
   // 阿里云百炼 Token Plan（个人版）：订阅套餐专属数据面，Key 是 sk-sp- 开头，
   // 与上面按量计费的 dashscope 通用地址不互通，混用会 401 / 额外扣费。
   // 团队版把 host 里的 token-plan 换成自己的 WorkspaceId（{WorkspaceId}.cn-beijing.maas.aliyuncs.com），手填即可。
-  { id: "aliyun-token-plan", url: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", icon: "qwen-color" },
+  { id: "aliyun-token-plan", url: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", icon: "bailian-color" },
   // 阿里云百炼 Coding Plan（旧版按次套餐）：同样是 sk-sp- 专属 Key + 专属地址。
-  { id: "aliyun-coding-plan", url: "https://coding.dashscope.aliyuncs.com/v1", icon: "qwen-color" },
+  { id: "aliyun-coding-plan", url: "https://coding.dashscope.aliyuncs.com/v1", icon: "bailian-color" },
   // 百度千帆 Token Plan：专属数据面路径（OpenAI 兼容）。@lobehub 图标包有 baidu-color。
   { id: "qianfan", url: "https://qianfan.baidubce.com/v2/tokenplan/personal", icon: "baidu-color" },
   { id: "cohere", url: "https://api.cohere.com/v2", icon: "cohere-color" },
@@ -569,10 +569,10 @@ const Zt = {
 }, Ka = ["onMousedown"], Pa = { class: "item-label" }, Da = {
   key: 0,
   class: "item-url"
-}, qa = {
+}, Ta = {
   key: 0,
   class: "field-error"
-}, Ta = { class: "field" }, Ba = { class: "field-label" }, La = { class: "input-wrap" }, Ua = ["placeholder"], Oa = {
+}, qa = { class: "field" }, Ba = { class: "field-label" }, La = { class: "input-wrap" }, Ua = ["placeholder"], Oa = {
   key: 1,
   class: "ark-usage"
 }, _a = { class: "ark-usage-hint" }, Ha = { class: "field" }, $a = { class: "field-label" }, za = { class: "input-wrap" }, Va = ["placeholder"], ja = { class: "field" }, Qa = { class: "field-label" }, Ya = { class: "input-wrap" }, Ga = ["placeholder"], Wa = { class: "actions" }, Ja = { class: "actions-right" }, Xa = ["disabled"], Za = ["disabled"], eo = ["disabled"], to = {
@@ -595,7 +595,7 @@ const Zt = {
      */
     locale: {
       type: String,
-      default: qe,
+      default: Te,
       validator: (m) => mt.includes(m) || m == null || m === ""
     }
   },
@@ -620,7 +620,7 @@ const Zt = {
       () => /volces\.com\/api\/(plan|coding)/i.test(d.value.endpoint.trim())
     ), Y = K(
       () => Q.value && b.initial?.hasAkSk ? c("akskEditPlaceholder") : c("akskPlaceholder")
-    ), R = k({ endpoint: "", modelName: "" }), _ = k(!1), U = k(!1), H = k(!1), G = k(!1), x = k(null), q = k(!1), ne = k(null), se = k(""), F = k(!1), ge = k(null), T = k(""), X = k(!1), te = k([]), E = K(
+    ), R = k({ endpoint: "", modelName: "" }), _ = k(!1), U = k(!1), H = k(!1), G = k(!1), x = k(null), T = k(!1), ne = k(null), se = k(""), F = k(!1), ge = k(null), q = k(""), X = k(!1), te = k([]), E = K(
       () => tt.map((r) => ({ ...r, label: c(`provider.${r.id}`) }))
     ), $ = k(!1), Ne = k(null), ie = k(""), re = k(""), xe = k(!1);
     let me = 0;
@@ -651,7 +651,7 @@ const Zt = {
     function be() {
       $.value = !$.value, $.value && Ne.value?.focus();
     }
-    function Te() {
+    function qe() {
       setTimeout(() => {
         $.value = !1;
       }, 150);
@@ -685,33 +685,33 @@ const Zt = {
       ) : r;
     });
     function ze() {
-      se.value = d.value.endpoint, q.value = !0, x.value = null;
+      se.value = d.value.endpoint, T.value = !0, x.value = null;
     }
     function ae() {
-      q.value = !q.value, q.value && ne.value?.focus();
+      T.value = !T.value, T.value && ne.value?.focus();
     }
     function de(r) {
-      r && (d.value.endpoint = r.url, se.value = r.url, q.value = !1, R.value.endpoint = "", x.value = null, le(r.url));
+      r && (d.value.endpoint = r.url, se.value = r.url, T.value = !1, R.value.endpoint = "", x.value = null, le(r.url));
     }
     function Se() {
       setTimeout(() => {
-        q.value = !1;
+        T.value = !1;
       }, 150);
     }
     const ue = K(() => {
-      const r = T.value.toLowerCase();
+      const r = q.value.toLowerCase();
       return r ? te.value.filter(
         (l) => l.id.toLowerCase().includes(r) || (l.desc || "").toLowerCase().includes(r)
       ) : te.value;
     });
     function ke() {
-      T.value = d.value.modelName, F.value = !0, x.value = null;
+      q.value = d.value.modelName, F.value = !0, x.value = null;
     }
     function Ve() {
       F.value = !F.value, F.value && (ge.value?.focus(), !te.value.length && d.value.endpoint && le(d.value.endpoint));
     }
     function Be(r) {
-      r && (d.value.modelName = r.id, T.value = r.id, F.value = !1, R.value.modelName = "", x.value = null);
+      r && (d.value.modelName = r.id, q.value = r.id, F.value = !1, R.value.modelName = "", x.value = null);
     }
     function je() {
       F.value = !0, !te.value.length && d.value.endpoint && le(d.value.endpoint);
@@ -723,7 +723,7 @@ const Zt = {
     }
     function Ye() {
       const r = d.value.endpoint.trim();
-      !r || X.value || (T.value = "", F.value = !0, le(r));
+      !r || X.value || (q.value = "", F.value = !0, le(r));
     }
     let Fe = 0;
     async function le(r) {
@@ -757,7 +757,7 @@ const Zt = {
         apiKey: r?.apiKey ?? "",
         accessKeyId: r?.accessKeyId ?? "",
         secretAccessKey: r?.secretAccessKey ?? ""
-      }, R.value = { endpoint: "", modelName: "" }, x.value = null, se.value = "", T.value = "", ie.value = "", re.value = "", me += 1, xe.value = !1, se.value = "", T.value = "", te.value = [], Fe += 1, X.value = !1;
+      }, R.value = { endpoint: "", modelName: "" }, x.value = null, se.value = "", q.value = "", ie.value = "", re.value = "", me += 1, xe.value = !1, se.value = "", q.value = "", te.value = [], Fe += 1, X.value = !1;
     }), we(() => d.value.apiKey, (r, l) => {
       const s = l && l.trim().length > 0, C = r && r.trim().length > 0;
       s !== C && d.value.endpoint && le(d.value.endpoint);
@@ -851,7 +851,7 @@ const Zt = {
               placeholder: v(c)("savedProviderPlaceholder"),
               autocomplete: "off",
               onFocus: l[1] || (l[1] = (s) => $.value = !0),
-              onBlur: Te,
+              onBlur: qe,
               onInput: l[2] || (l[2] = (s) => $.value = !0),
               onKeydown: [
                 l[3] || (l[3] = pe(O((s) => De(Pe.value[0]), ["prevent"]), ["enter"])),
@@ -925,7 +925,7 @@ const Zt = {
           l[29] || (l[29] = n("span", { class: "required" }, "*", -1))
         ]),
         n("div", {
-          class: P(["combobox", { open: q.value, error: R.value.endpoint }])
+          class: P(["combobox", { open: T.value, error: R.value.endpoint }])
         }, [
           n("div", ca, [
             Ie.value ? (u(), f("img", {
@@ -950,13 +950,13 @@ const Zt = {
               class: "combo-input",
               placeholder: v(c)("endpointPlaceholder"),
               autocomplete: "off",
-              onFocus: l[9] || (l[9] = (s) => q.value = !0),
+              onFocus: l[9] || (l[9] = (s) => T.value = !0),
               onBlur: Se,
               onInput: ze,
               onKeydown: [
                 l[10] || (l[10] = pe(O((s) => de(fe.value[0]), ["prevent"]), ["enter"])),
-                l[11] || (l[11] = pe(O((s) => q.value = !1, ["stop"]), ["escape"])),
-                l[12] || (l[12] = pe((s) => q.value = !1, ["tab"]))
+                l[11] || (l[11] = pe(O((s) => T.value = !1, ["stop"]), ["escape"])),
+                l[12] || (l[12] = pe((s) => T.value = !1, ["tab"]))
               ]
             }, null, 40, pa), [
               [Ee, d.value.endpoint]
@@ -967,7 +967,7 @@ const Zt = {
               class: "combo-clear",
               tabindex: "-1",
               onMousedown: l[13] || (l[13] = O((s) => {
-                d.value.endpoint = "", q.value = !1;
+                d.value.endpoint = "", T.value = !1;
               }, ["prevent"]))
             }, [
               g(h, {
@@ -983,13 +983,13 @@ const Zt = {
               onMousedown: O(ae, ["prevent"])
             }, [
               g(h, {
-                name: q.value ? "chevronUp" : "chevronDown",
+                name: T.value ? "chevronUp" : "chevronDown",
                 size: 14,
                 color: "var(--text-dim)"
               }, null, 8, ["name"])
             ], 32)
           ]),
-          q.value && fe.value.length ? (u(), f("div", ma, [
+          T.value && fe.value.length ? (u(), f("div", ma, [
             (u(!0), f(Ce, null, Re(fe.value, (s) => (u(), f("button", {
               key: s.url,
               type: "button",
@@ -1180,7 +1180,7 @@ const Zt = {
             ]))
           ])) : M("", !0)
         ], 2),
-        R.value.modelName ? (u(), f("span", qa, [
+        R.value.modelName ? (u(), f("span", Ta, [
           g(h, {
             name: "alertCircle",
             size: 12,
@@ -1189,7 +1189,7 @@ const Zt = {
           W(" " + y(R.value.modelName), 1)
         ])) : M("", !0)
       ]),
-      n("div", Ta, [
+      n("div", qa, [
         n("label", Ba, y(v(c)("displayName")), 1),
         n("div", La, [
           g(h, {
@@ -1416,7 +1416,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
   key: 1,
   class: "model-logo-fallback",
   "aria-hidden": "true"
-}, qo = { class: "model-info" }, To = { class: "model-name-row" }, Bo = ["title"], Lo = {
+}, To = { class: "model-info" }, qo = { class: "model-name-row" }, Bo = ["title"], Lo = {
   key: 0,
   class: "default-badge"
 }, Uo = ["title"], Oo = {
@@ -1435,7 +1435,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
     /** UI language: 'zh-CN' | 'en-US' */
     locale: {
       type: String,
-      default: qe,
+      default: Te,
       validator: (m) => mt.includes(m) || m == null || m === ""
     },
     /** Auto-test connectivity after loading and saving */
@@ -1445,9 +1445,9 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
   },
   emits: ["save", "delete", "copy", "import", "export", "set-default", "auto-switch", "test-success", "test-fail", "reorder"],
   setup(m, { expose: S, emit: b }) {
-    const w = m, c = b, Q = K(() => $e(w.locale)), { t: i } = ft(Q), Me = K(() => ht(w.theme)), A = k([]), J = k(!1), d = k(!1), D = k(""), Y = k(""), R = k({}), _ = k({}), U = k({}), H = k({}), G = k(null), x = k(null), q = k(!1), ne = k(!1), se = k(null), F = k(null);
+    const w = m, c = b, Q = K(() => $e(w.locale)), { t: i } = ft(Q), Me = K(() => ht(w.theme)), A = k([]), J = k(!1), d = k(!1), D = k(""), Y = k(""), R = k({}), _ = k({}), U = k({}), H = k({}), G = k(null), x = k(null), T = k(!1), ne = k(!1), se = k(null), F = k(null);
     let ge = null;
-    const T = k(!1);
+    const q = k(!1);
     let X = null, te = !1;
     const E = k(void 0), $ = k(null), Ne = K(
       () => E.value === null ? i("saved.addTitle") : i("saved.editTitle")
@@ -1496,7 +1496,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
     function be(e, a) {
       R.value = { ...R.value, [e]: a };
     }
-    function Te(e) {
+    function qe(e) {
       const a = N(e).latencyMs;
       return typeof a != "number" || !Number.isFinite(a) || a < 0 ? "" : a >= 1e3 ? `${(a / 1e3).toFixed(1)}s` : `${Math.round(a)}ms`;
     }
@@ -1662,7 +1662,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
         const Z = {};
         for (const [B, oe] of Object.entries(U.value))
           o.has(Number(B)) && (Z[B] = oe);
-        U.value = Z, e && w.autoTest && A.value.length && await ye(), T.value && await Oe();
+        U.value = Z, e && w.autoTest && A.value.length && await ye(), q.value && await Oe();
       } catch (a) {
         D.value = `${i("saved.loadFailed")}: ${a.message}`, Y.value = i("saved.loadFailedHint");
       } finally {
@@ -1765,8 +1765,8 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
       }
     }
     async function bt() {
-      if (!(q.value || !A.value.length)) {
-        q.value = !0, D.value = "", Y.value = "";
+      if (!(T.value || !A.value.length)) {
+        T.value = !0, D.value = "", Y.value = "";
         try {
           const e = await fetch(`${w.apiBase}/models/export`, { cache: "no-store" });
           if (!e.ok) {
@@ -1778,7 +1778,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
         } catch (e) {
           D.value = `${i("saved.updateFailed")}: ${e.message}`;
         } finally {
-          q.value = !1;
+          T.value = !1;
         }
       }
     }
@@ -1855,14 +1855,14 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
     }
     function it() {
       try {
-        T.value = localStorage.getItem(st()) !== "0";
+        q.value = localStorage.getItem(st()) !== "0";
       } catch {
-        T.value = !0;
+        q.value = !0;
       }
     }
     function It() {
       try {
-        localStorage.setItem(st(), T.value ? "1" : "0");
+        localStorage.setItem(st(), q.value ? "1" : "0");
       } catch {
       }
     }
@@ -1872,15 +1872,15 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
     function Ue() {
       Ge();
       const e = Number(w.checkInterval);
-      !T.value || !(e > 0) || (X = setInterval(() => {
+      !q.value || !(e > 0) || (X = setInterval(() => {
         rt();
       }, e));
     }
     function St() {
-      T.value = !T.value, It(), T.value ? (Ue(), rt()) : Ge();
+      q.value = !q.value, It(), q.value ? (Ue(), rt()) : Ge();
     }
     async function Oe() {
-      if (!T.value || te) return;
+      if (!q.value || te) return;
       const e = A.value.find((t) => t.isDefault);
       if (!e || N(e.id).state !== "fail") return;
       const a = A.value.find((t) => t.id !== e.id && N(t.id).state === "ok");
@@ -1898,7 +1898,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
       }
     }
     async function rt() {
-      if (!T.value || te || !A.value.length) return;
+      if (!q.value || te || !A.value.length) return;
       const e = A.value.find((t) => t.isDefault);
       if (!e || N(e.id).state === "testing" || (await V(e.id), N(e.id).state === "ok") || A.value.find((t) => t.isDefault)?.id !== e.id) return;
       const a = A.value.filter((t) => t.id !== e.id);
@@ -1916,10 +1916,10 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
     }), we(() => w.theme, () => {
       H.value = {};
     }), we(() => w.checkInterval, () => {
-      T.value && Ue();
+      q.value && Ue();
     }), Dt(() => {
       it(), C(), Ue(), window.addEventListener("keydown", vt);
-    }), qt(() => {
+    }), Tt(() => {
       clearTimeout(ge), Ge(), ct(!1), window.removeEventListener("keydown", vt);
     }), S({ refresh: C, testAll: ye }), (e, a) => (u(), f("div", {
       class: "saved-wrap",
@@ -1939,8 +1939,8 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
           n("button", {
             type: "button",
             role: "switch",
-            class: P(["auto-select", { on: T.value }]),
-            "aria-checked": T.value,
+            class: P(["auto-select", { on: q.value }]),
+            "aria-checked": q.value,
             title: v(i)("saved.autoSelectHint"),
             onClick: St
           }, [
@@ -1998,14 +1998,14 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
             class: "btn btn-outline btn-sm btn-icon",
             title: v(i)("saved.export"),
             "aria-label": v(i)("saved.export"),
-            disabled: q.value || !A.value.length,
+            disabled: T.value || !A.value.length,
             onClick: bt
           }, [
             g(h, {
-              name: q.value ? "loader" : "download",
+              name: T.value ? "loader" : "download",
               size: 13,
               color: "currentColor",
-              class: P({ spin: q.value })
+              class: P({ spin: T.value })
             }, null, 8, ["name", "class"])
           ], 8, mo),
           n("button", {
@@ -2118,8 +2118,8 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
                   onError: (p) => Ke(o)
                 }, null, 40, Po)) : (u(), f("span", Do, y(Pe(o)), 1))
               ]),
-              n("div", qo, [
-                n("div", To, [
+              n("div", To, [
+                n("div", qo, [
                   n("span", {
                     class: "model-name",
                     title: o.displayName || o.modelName
@@ -2144,11 +2144,11 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
                       class: "spin"
                     })) : (u(), f("span", Oo)),
                     W(" " + y(De(o.id)) + " ", 1),
-                    Te(o.id) ? (u(), f("span", {
+                    qe(o.id) ? (u(), f("span", {
                       key: 2,
                       class: "status-latency",
                       title: v(i)("saved.latencyHint")
-                    }, y(Te(o.id)), 9, _o)) : M("", !0)
+                    }, y(qe(o.id)), 9, _o)) : M("", !0)
                   ], 10, Uo)
                 ]),
                 n("div", Ho, [
@@ -2308,7 +2308,7 @@ const no = { class: "list-head" }, so = { class: "list-title" }, io = {
           W(" " + y(v(i)("saved.add")), 1)
         ])
       ])),
-      (u(), ee(Tt, { to: "body" }, [
+      (u(), ee(qt, { to: "body" }, [
         g(Je, { name: "modal" }, {
           default: Xe(() => [
             E.value !== void 0 ? (u(), f("div", {
