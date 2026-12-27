@@ -100,5 +100,6 @@ echo "你好" | claude -p - --output-format json
 
 - 入口：`https://ai.flowdash.cn/my`（管理端侧边栏「我的 AI」，或登录页底部入口）
 - 注册需要管理员在「安全 → 我的 AI 注册邀请码」生成的邀请码；登录态落库 `user_sessions`，TTL 30 天
+- 页面布局对齐 g UI（zen-gitsync）：桌面宽屏（≥1024px）为三栏「设备 / 会话列表 / 聊天主区」，手机与窄屏为单栏分屏
 - 设备端（zen-gitsync）协议契约见 [`docs/device-relay-protocol.md`](docs/device-relay-protocol.md)
 - 联调用模拟设备：`node scripts/mock-device.mjs --url http://127.0.0.1:8790 --code <绑定码>`

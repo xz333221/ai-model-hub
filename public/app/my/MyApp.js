@@ -1,9 +1,13 @@
-// 「我的 AI」入口：登录/注册 + 设备 → 会话 → 聊天 单栏移动优先布局。
-import { defineComponent, ref, onMounted } from '/vendor/vue.esm-browser.prod.js'
+// 「我的 AI」入口：登录/注册 + 桌面三栏（设备 / 会话 / 聊天），移动端单栏分屏。
+// 视觉与布局对齐 g UI（zen-gitsync）的会话列表 + 聊天主区。
+import { defineComponent, ref, computed, watch, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
 import { myAuth, myApi, loadMe } from './api.js'
 import { DevicesView } from './Devices.js'
 import { SessionsView } from './Sessions.js'
 import { ChatView } from './Chat.js'
+
+// 与 my.css 里的三栏断点保持一致
+const WIDE_QUERY = '(min-width: 1024px)'
 
 export const MyApp = defineComponent({
   name: 'MyApp',
@@ -15,9 +19,18 @@ export const MyApp = defineComponent({
     const inviteCode = ref('')
     const err = ref('')
     const busy = ref(false)
-    const screen = ref('devices')
+
+    const wide = ref(false)
+    const screen = ref('devices')      // 窄屏当前屏：devices / sessions / chat
     const currentDevice = ref(null)
-    const chatTarget = ref(null)
+    const chatTarget = ref(null)       // { sessionId, projectPath, title, key }
+    const sessionsRef = ref(null)
+    let chatSeq = 0
+    let mql = null
+
+    const activeSessionId = computed(() => (chatTarget.value && chatTarget.value.sessionId) || '')
+
+    function onMediaChange(e) { wide.value = e.matches }
 
     async function submit() {
       const acc = account.value.trim()
@@ -53,12 +66,47 @@ export const MyApp = defineComponent({
 
     function openDevice(device) {
       currentDevice.value = device
-      screen.value = 'sessions'
+      chatTarget.value = null
+      if (!wide.value) screen.value = 'sessions'
     }
 
     function openChat(target) {
-      chatTarget.value = target
-      screen.value = 'chat'
+      chatTarget.value = { ...target, key: ++chatSeq }
+      if (!wide.value) screen.value = 'chat'
+    }
+
+    function closeChat() {
+      chatTarget.value = null
+      if (!wide.value) screen.value = 'sessions'
+    }
+
+    function backToDevices() {
+      if (wide.value) return
+      screen.value = 'devices'
+      currentDevice.value = null
+      chatTarget.value = null
+    }
+
+    // 设备列表每次轮询后回传：同步当前设备的在线状态；宽屏首次加载时自动选一台设备
+    function onDevices(list) {
+      const cur = currentDevice.value
+      if (cur) {
+        const fresh = (list || []).find(d => d.id === cur.id)
+        if (fresh) currentDevice.value = fresh
+        else {
+          currentDevice.value = null
+          chatTarget.value = null
+          if (!wide.value && screen.value !== 'devices') screen.value = 'devices'
+        }
+      }
+      if (wide.value && !currentDevice.value && list && list.length) {
+        currentDevice.value = list.find(d => d.online) || list[0]
+      }
+    }
+
+    function onSessionCreated() {
+      const s = sessionsRef.value
+      if (s && typeof s.refresh === 'function') s.refresh()
     }
 
     function onLogout() {
@@ -67,13 +115,28 @@ export const MyApp = defineComponent({
       chatTarget.value = null
     }
 
+    // 窗口变窄时，按当前状态落到对应的一屏
+    watch(wide, (w) => {
+      if (!w) screen.value = chatTarget.value ? 'chat' : (currentDevice.value ? 'sessions' : 'devices')
+    })
+
     onMounted(() => {
       if (!myAuth.ready) loadMe()
+      mql = window.matchMedia(WIDE_QUERY)
+      wide.value = mql.matches
+      if (mql.addEventListener) mql.addEventListener('change', onMediaChange)
+      else if (mql.addListener) mql.addListener(onMediaChange)
+    })
+    onBeforeUnmount(() => {
+      if (!mql) return
+      if (mql.removeEventListener) mql.removeEventListener('change', onMediaChange)
+      else if (mql.removeListener) mql.removeListener(onMediaChange)
     })
 
     return {
-      myAuth, mode, account, password, inviteCode, err, busy, screen, currentDevice, chatTarget,
-      submit, switchMode, openDevice, openChat, onLogout,
+      myAuth, mode, account, password, inviteCode, err, busy,
+      wide, screen, currentDevice, chatTarget, sessionsRef, activeSessionId,
+      submit, switchMode, openDevice, openChat, closeChat, backToDevices, onDevices, onSessionCreated, onLogout,
     }
   },
   template: `
@@ -118,13 +181,28 @@ export const MyApp = defineComponent({
       </form>
     </div>
 
-    <div v-else class="my-shell">
-      <DevicesView v-if="screen === 'devices'" @open="openDevice" @logout="onLogout"/>
-      <SessionsView v-else-if="screen === 'sessions' && currentDevice" :device="currentDevice"
-                    @back="screen = 'devices'" @open-chat="openChat"/>
-      <ChatView v-else-if="screen === 'chat' && currentDevice && chatTarget" :device="currentDevice"
-                :session-id="chatTarget.sessionId || ''" :project-path="chatTarget.projectPath || ''"
-                :title="chatTarget.title || '会话'" @back="screen = 'sessions'"/>
+    <div v-else class="my-app" :class="{ 'is-wide': wide }">
+      <aside class="my-pane my-pane-devices" v-show="wide || screen === 'devices'">
+        <DevicesView :current-id="currentDevice ? currentDevice.id : ''"
+                     @open="openDevice" @logout="onLogout" @loaded="onDevices"/>
+      </aside>
+
+      <aside class="my-pane my-pane-sessions"
+             v-show="wide ? !!currentDevice : (screen === 'sessions' && !!currentDevice)">
+        <SessionsView v-if="currentDevice" ref="sessionsRef" :device="currentDevice" :active-id="activeSessionId"
+                      @back="backToDevices" @open-chat="openChat"/>
+      </aside>
+
+      <main class="my-pane my-pane-main" v-show="wide || screen === 'chat'">
+        <ChatView v-if="currentDevice && chatTarget" :key="chatTarget.key" :device="currentDevice"
+                  :session-id="chatTarget.sessionId || ''" :project-path="chatTarget.projectPath || ''"
+                  :title="chatTarget.title || '会话'" @back="closeChat" @created="onSessionCreated"/>
+        <div v-else class="my-welcome">
+          <div class="welcome-mark"><img src="/assets/logo.svg" alt="" width="62" height="62"/></div>
+          <h2>我的 AI</h2>
+          <p class="dim">{{ currentDevice ? '从左侧选择会话继续聊天，或点「新建会话」开始新的对话。' : '先在左侧选择一台设备。' }}</p>
+        </div>
+      </main>
     </div>
   `,
 })

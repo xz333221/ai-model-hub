@@ -1,4 +1,4 @@
-// 我的 AI · 聊天页：消息气泡、Markdown 渲染、SSE 流式逐字显示、停止生成。
+// 我的 AI · 聊天主区：消息气泡、Markdown 渲染、SSE 流式逐字显示、停止生成。
 import { defineComponent, ref, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
 import { myApi } from './api.js'
 import { toast } from '../core.js'
@@ -17,8 +17,8 @@ export const ChatView = defineComponent({
     projectPath: { type: String, default: '' },
     title: { type: String, default: '会话' },
   },
-  emits: ['back'],
-  setup(props) {
+  emits: ['back', 'created'],
+  setup(props, { emit }) {
     const messages = ref([])
     const currentSessionId = ref(props.sessionId || '')
     const chatTitle = ref(props.title || '会话')
@@ -96,7 +96,13 @@ export const ChatView = defineComponent({
           break
         case 'result': {
           const d = ev.data || {}
-          if (d.sessionId) currentSessionId.value = d.sessionId
+          if (d.sessionId && !currentSessionId.value) {
+            // 新建会话第一次拿到 id：通知外层刷新会话列表（宽屏下会话栏一直在）
+            currentSessionId.value = d.sessionId
+            emit('created', d.sessionId)
+          } else if (d.sessionId) {
+            currentSessionId.value = d.sessionId
+          }
           if (d.session?.title) chatTitle.value = d.session.title
           if (d.message?.content && !m.content) m.content = d.message.content
           if (d.message?.id) m.id = d.message.id
@@ -223,14 +229,14 @@ export const ChatView = defineComponent({
     }
   },
   template: `
-    <div class="my-page chat-page">
-      <header class="my-head">
-        <button class="icon-btn" title="返回会话列表" @click="$emit('back')"><Icon name="back" :size="18"/></button>
+    <div class="my-chat">
+      <header class="my-chat-head">
+        <button class="icon-btn only-narrow" title="返回会话列表" @click="$emit('back')"><Icon name="back" :size="18"/></button>
         <div class="my-title">
           <strong class="truncate">{{ chatTitle }}</strong>
           <span class="dim small truncate">{{ device.name }}<template v-if="projectPath"> · {{ projectPath }}</template></span>
         </div>
-        <span class="pill ok"><i class="dot"></i>设备</span>
+        <span class="pill" :class="device.online ? 'ok' : 'idle'"><i class="dot"></i>{{ device.online ? '在线' : '离线' }}</span>
       </header>
 
       <div ref="scroller" class="chat-scroll">
@@ -255,17 +261,19 @@ export const ChatView = defineComponent({
       </div>
 
       <footer class="chat-composer">
-        <div class="composer-row">
-          <textarea ref="textarea" v-model="input" class="chat-input" rows="1"
-                    placeholder="发消息…" enterkeyhint="send" @keydown="onKeydown"></textarea>
-          <button v-if="streaming" class="hbtn danger stop-btn" @click="stop" title="停止生成">
-            <Icon name="stop" :size="14"/>停止
-          </button>
-          <button v-else class="hbtn primary send-btn" :disabled="!input.trim()" @click="send" title="发送">
-            <Icon name="send" :size="16"/>
-          </button>
+        <div class="composer-inner">
+          <div class="composer-box">
+            <textarea ref="textarea" v-model="input" class="chat-input" rows="1"
+                      placeholder="发消息…" enterkeyhint="send" @keydown="onKeydown"></textarea>
+            <button v-if="streaming" class="hbtn danger stop-btn" @click="stop" title="停止生成">
+              <Icon name="stop" :size="13"/>停止
+            </button>
+            <button v-else class="hbtn primary send-btn" :disabled="!input.trim()" @click="send" title="发送">
+              <Icon name="send" :size="15"/>
+            </button>
+          </div>
+          <p class="dim small composer-hint">Enter 发送，Shift+Enter 换行</p>
         </div>
-        <p class="dim small composer-hint">Enter 发送，Shift+Enter 换行</p>
       </footer>
     </div>
   `,

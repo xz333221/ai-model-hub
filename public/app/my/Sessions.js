@@ -1,4 +1,5 @@
-// 我的 AI · 设备内会话列表：按项目分组、搜索、新建会话、删除会话。
+// 我的 AI · 会话列表（桌面会话栏 / 移动端会话页）：新建会话、搜索、项目筛选、删除会话。
+// 列表样式对齐 g UI（zen-gitsync）的会话侧栏：紧凑行 + 时间/条数 + 选中态主色竖条。
 import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from '/vendor/vue.esm-browser.prod.js'
 import { myApi } from './api.js'
 import { fmt, toast } from '../core.js'
@@ -11,7 +12,10 @@ function baseName(path) {
 export const SessionsView = defineComponent({
   name: 'SessionsView',
   components: { Icon, Modal, Confirm, Empty },
-  props: { device: { type: Object, required: true } },
+  props: {
+    device: { type: Object, required: true },
+    activeId: { type: String, default: '' },
+  },
   emits: ['back', 'open-chat'],
   setup(props, { emit }) {
     const projects = ref([])
@@ -86,6 +90,11 @@ export const SessionsView = defineComponent({
       clearTimeout(searchTimer)
       searchTimer = setTimeout(() => loadSessions(), 260)
     })
+    watch(() => props.device.id, () => {
+      activeProject.value = ''
+      q.value = ''
+      loadAll()
+    })
     onBeforeUnmount(() => clearTimeout(searchTimer))
     onMounted(loadAll)
 
@@ -98,20 +107,10 @@ export const SessionsView = defineComponent({
       return Array.from(map, ([path, name]) => ({ path, name }))
     })
 
-    const groups = computed(() => {
-      const map = new Map()
-      for (const s of sessions.value) {
-        const path = s.projectPath || ''
-        if (!map.has(path)) map.set(path, { path, name: s.projectName || baseName(path), sessions: [] })
-        map.get(path).sessions.push(s)
-      }
-      const order = projectList.value.map(p => p.path)
-      return Array.from(map.values()).sort((a, b) => {
-        const ia = order.indexOf(a.path)
-        const ib = order.indexOf(b.path)
-        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
-      })
-    })
+    function projectName(path) {
+      const hit = projectList.value.find(p => p.path === path)
+      return hit ? hit.name : baseName(path)
+    }
 
     function openSession(s) {
       emit('open-chat', {
@@ -143,35 +142,34 @@ export const SessionsView = defineComponent({
 
     return {
       projects, sessions, loading, offline, errorMsg, q, activeProject, newOpen, confirmDelete,
-      projectList, groups, fmt, baseName,
+      projectList, fmt, baseName, projectName, refresh: loadSessions,
       loadAll, loadSessions, pickProject, openSession, startNew, removeSession,
     }
   },
   template: `
-    <div class="my-page">
-      <header class="my-head">
-        <button class="icon-btn" title="返回设备列表" @click="$emit('back')"><Icon name="back" :size="18"/></button>
+    <div class="my-col">
+      <header class="my-col-head">
+        <button class="icon-btn only-narrow" title="返回设备列表" @click="$emit('back')"><Icon name="back" :size="18"/></button>
         <div class="my-title">
-          <strong>{{ device.name }}</strong>
-          <span class="dim small">会话列表</span>
+          <strong class="truncate">{{ device.name }}</strong>
+          <span class="dim small truncate">{{ device.online ? '在线' : '离线' }} · 会话列表</span>
         </div>
         <button class="icon-btn" title="刷新" :disabled="loading" @click="loadAll"><Icon name="refresh" :size="16"/></button>
       </header>
 
-      <div class="my-body">
+      <div class="my-col-body my-sessions-body">
         <div v-if="offline" class="my-banner bad">
           <Icon name="warn" :size="15"/><span>{{ errorMsg }}</span>
           <button class="hbtn ghost xs" @click="loadAll">重试</button>
         </div>
         <div v-else-if="errorMsg" class="my-banner bad"><Icon name="warn" :size="15"/><span>{{ errorMsg }}</span></div>
 
-        <div class="sessions-toolbar">
-          <label class="my-search">
-            <Icon name="search" :size="15"/>
-            <input v-model="q" type="search" placeholder="搜索会话标题或内容" enterkeyhint="search"/>
-          </label>
-          <button class="hbtn primary sm" @click="newOpen = true"><Icon name="plus" :size="15"/>新建会话</button>
-        </div>
+        <button class="my-new-btn" @click="newOpen = true"><Icon name="plus" :size="15"/>新建会话</button>
+
+        <label class="my-search">
+          <Icon name="search" :size="15"/>
+          <input v-model="q" type="search" placeholder="搜索会话标题或内容" enterkeyhint="search"/>
+        </label>
 
         <div v-if="projectList.length" class="chips selectable project-chips">
           <button class="chip" :class="{ on: !activeProject }" @click="pickProject('')">全部项目</button>
@@ -179,36 +177,25 @@ export const SessionsView = defineComponent({
                   :title="p.path" @click="pickProject(p.path)">{{ p.name }}</button>
         </div>
 
-        <div v-if="loading && !sessions.length" class="empty"><p class="dim">正在读取会话…</p></div>
+        <div v-if="loading && !sessions.length" class="my-hint dim small">正在读取会话…</div>
         <Empty v-else-if="!sessions.length && !offline" icon="chat"
                :title="q ? '没有匹配的会话' : '还没有会话'"
                :hint="q ? '换个关键词试试' : '点「新建会话」选择项目开始聊天'"/>
 
-        <div v-else class="session-groups">
-          <section v-for="g in groups" :key="g.path" class="session-group">
-            <header class="group-head">
-              <span class="glyph sm"><Icon name="device" :size="14"/></span>
-              <div class="group-title">
-                <h4>{{ g.name }}</h4>
-                <span class="dim small mono">{{ g.path }}</span>
-              </div>
-              <span class="dim small">{{ g.sessions.length }} 个会话</span>
-            </header>
-            <div class="session-list">
-              <article v-for="s in g.sessions" :key="s.id" class="my-card session-card" @click="openSession(s)">
-                <div class="session-main">
-                  <h4>{{ s.title || '未命名会话' }}</h4>
-                  <p v-if="s.preview" class="dim small preview">{{ s.preview }}</p>
-                  <div class="session-meta dim small">
-                    <span><Icon name="clock" :size="12"/>{{ fmt.ago(s.updatedAt || s.createdAt) }}</span>
-                    <span v-if="s.messageCount != null">{{ s.messageCount }} 条消息</span>
-                  </div>
-                </div>
-                <button class="icon-btn" title="删除会话" @click.stop="confirmDelete = s"><Icon name="trash" :size="15"/></button>
-              </article>
-            </div>
-          </section>
-        </div>
+        <ul v-else class="my-conv-list">
+          <li v-for="s in sessions" :key="s.id" class="my-conv-item" :class="{ on: activeId === s.id }">
+            <button class="my-conv-main" :title="s.title || '未命名会话'" @click="openSession(s)">
+              <span class="my-conv-title">{{ s.title || '未命名会话' }}</span>
+              <span class="my-conv-meta">
+                <span class="truncate">{{ projectName(s.projectPath) }}</span>
+                <span>·</span>
+                <span class="nowrap">{{ fmt.ago(s.updatedAt || s.createdAt) }}</span>
+                <span v-if="s.messageCount != null" class="nowrap">· {{ s.messageCount }} 条</span>
+              </span>
+            </button>
+            <button class="my-conv-del" title="删除会话" @click.stop="confirmDelete = s"><Icon name="trash" :size="14"/></button>
+          </li>
+        </ul>
       </div>
 
       <Modal v-if="newOpen" title="新建会话" @close="newOpen = false">

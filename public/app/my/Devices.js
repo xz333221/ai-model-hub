@@ -1,4 +1,4 @@
-// 我的 AI · 设备列表页：在线状态、添加设备（一次性绑定码）、改名、解绑。
+// 我的 AI · 设备列表（桌面左侧设备栏 / 移动端设备页）：在线状态、添加设备（一次性绑定码）、改名、解绑。
 import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
 import { myAuth, myApi } from './api.js'
 import { fmt, toast } from '../core.js'
@@ -7,7 +7,8 @@ import { Icon, Modal, Confirm, Empty } from '../ui.js'
 export const DevicesView = defineComponent({
   name: 'DevicesView',
   components: { Icon, Modal, Confirm, Empty },
-  emits: ['open', 'logout'],
+  props: { currentId: { type: String, default: '' } },
+  emits: ['open', 'logout', 'loaded'],
   setup(_props, { emit }) {
     const devices = ref([])
     const loading = ref(true)
@@ -38,6 +39,7 @@ export const DevicesView = defineComponent({
       try {
         const data = await myApi('/user/devices')
         devices.value = data.devices || []
+        emit('loaded', devices.value)
         if (addOpen.value && devices.value.length > baselineCount.value) {
           const before = baselineCount.value
           addOpen.value = false
@@ -140,56 +142,51 @@ export const DevicesView = defineComponent({
     }
   },
   template: `
-    <div class="my-page">
-      <header class="my-head">
+    <div class="my-col">
+      <header class="my-col-head">
         <div class="my-brand">
-          <span class="brand-mark"><img src="/assets/logo.svg" alt="" width="34" height="34"/></span>
-          <div>
+          <span class="brand-mark"><img src="/assets/logo.svg" alt="" width="32" height="32"/></span>
+          <div class="my-brand-text">
             <strong>我的 AI</strong>
-            <span class="dim small">{{ myAuth.user?.account }}</span>
+            <span class="dim small truncate">{{ myAuth.user?.account }}</span>
           </div>
         </div>
-        <button class="hbtn ghost sm" @click="logout"><Icon name="logout" :size="14"/>退出</button>
+        <button class="icon-btn" title="退出登录" @click="logout"><Icon name="logout" :size="15"/></button>
       </header>
 
-      <div class="my-body">
-        <div class="my-intro">
-          <h2>我的设备</h2>
-          <p class="dim small">在电脑的 <b>g ai</b> 里填入网站地址和一次性绑定码，就能在手机上查看会话、继续聊天。</p>
+      <div class="my-col-body">
+        <div class="my-sec-head">
+          <span class="my-sec-title">我的设备</span>
+          <button class="icon-btn sm" title="刷新" :disabled="loading" @click="load()"><Icon name="refresh" :size="14"/></button>
         </div>
 
-        <button class="hbtn primary wide add-device-btn" @click="openAdd">
-          <Icon name="plus" :size="16"/>添加设备
-        </button>
+        <p class="dim small my-dev-hint">在电脑的 <b>g ai</b> 里填入网站地址和一次性绑定码，就能在手机上查看会话、继续聊天。</p>
 
-        <div v-if="loading && !devices.length" class="empty"><p class="dim">正在加载设备…</p></div>
+        <button class="my-new-btn" @click="openAdd"><Icon name="plus" :size="15"/>添加设备</button>
+
+        <div v-if="loading && !devices.length" class="my-hint dim small">正在加载设备…</div>
         <Empty v-else-if="!devices.length" icon="device" title="还没有绑定设备" hint="点上面的「添加设备」获取一次性绑定码"/>
-        <div v-else class="my-list">
-          <article v-for="d in devices" :key="d.id" class="my-card device-card">
-            <div class="device-top">
-              <span class="glyph"><Icon :name="'device'" :size="18"/></span>
-              <div class="device-title">
-                <h4>{{ d.name }}</h4>
-                <p class="dim small">{{ d.platform || '未知平台' }}<template v-if="d.hostname"> · {{ d.hostname }}</template></p>
-              </div>
-              <span class="pill" :class="d.online ? 'ok' : 'idle'"><i class="dot"></i>{{ d.online ? '在线' : '离线' }}</span>
-            </div>
-            <p class="dim small device-seen">
-              <Icon name="clock" :size="13"/>
-              最后活跃：{{ d.lastSeenAt ? fmt.ago(d.lastSeenAt) : '尚未连接' }}
-            </p>
-            <div class="device-actions">
-              <button class="hbtn primary sm" :disabled="!d.online" @click="$emit('open', d)">
-                <Icon name="chat" :size="14"/>{{ d.online ? '查看会话' : '设备离线' }}
-              </button>
-              <button class="hbtn ghost sm" @click="startRename(d)"><Icon name="edit" :size="14"/>改名</button>
-              <button class="hbtn danger sm" @click="confirmDelete = d"><Icon name="trash" :size="14"/>解绑</button>
-            </div>
-          </article>
-        </div>
-
-        <p class="my-foot-link dim small">管理控制台：<a href="/">模型配置中心</a></p>
+        <ul v-else class="my-dev-list">
+          <li v-for="d in devices" :key="d.id" class="my-dev-item" :class="{ on: currentId === d.id }">
+            <button class="my-dev-main" :title="d.name" @click="$emit('open', d)">
+              <span class="glyph sm"><Icon name="device" :size="14"/></span>
+              <span class="my-dev-text">
+                <strong class="truncate">{{ d.name }}</strong>
+                <span class="dim small truncate">{{ d.online ? '在线' : '离线' }} · {{ d.lastSeenAt ? fmt.ago(d.lastSeenAt) : '尚未连接' }}</span>
+              </span>
+              <i class="my-dot" :class="d.online ? 'ok' : 'off'" :title="d.online ? '在线' : '离线'"></i>
+            </button>
+            <span class="my-dev-actions">
+              <button class="icon-btn sm" title="改名" @click="startRename(d)"><Icon name="edit" :size="13"/></button>
+              <button class="icon-btn sm" title="解绑" @click="confirmDelete = d"><Icon name="trash" :size="13"/></button>
+            </span>
+          </li>
+        </ul>
       </div>
+
+      <footer class="my-col-foot">
+        <a href="/">管理控制台 · 模型配置中心</a>
+      </footer>
 
       <Modal v-if="addOpen" title="添加设备" @close="closeAdd">
         <div class="bind-wrap">
