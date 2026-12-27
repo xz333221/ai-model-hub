@@ -261,6 +261,10 @@ export function translateResponse(openai = {}, options = {}) {
   const msg = choice.message || {}
   const content = []
 
+  if (typeof msg.reasoning_content === 'string' && msg.reasoning_content.length > 0) {
+    content.push({ type: 'thinking', thinking: msg.reasoning_content })
+  }
+
   let text = ''
   if (typeof msg.content === 'string') {
     text = msg.content
@@ -310,6 +314,7 @@ export function createAnthropicStreamTranslator({ model = '', id } = {}) {
   let finished = false
   let nextIndex = 0
   let textBlockIndex = null
+  let thinkingBlockIndex = null
   let openBlocks = []
   const closed = new Set()
   const toolBlocks = new Map()
@@ -338,6 +343,13 @@ export function createAnthropicStreamTranslator({ model = '', id } = {}) {
     })
   }
 
+  function closeThinking() {
+    if (thinkingBlockIndex == null || closed.has(thinkingBlockIndex)) return
+    closed.add(thinkingBlockIndex)
+    emit('content_block_stop', { type: 'content_block_stop', index: thinkingBlockIndex })
+    openBlocks = openBlocks.filter(i => i !== thinkingBlockIndex)
+  }
+
   function closeAllOpen() {
     for (const index of openBlocks) {
       if (closed.has(index)) continue
@@ -360,8 +372,30 @@ export function createAnthropicStreamTranslator({ model = '', id } = {}) {
     if (!choice) return drain()
     const delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {}
 
-    // 文本增量（reasoning_content 丢弃，不影响块序号）
+    // 推理增量 → Anthropic thinking 块（必须排在 text / tool_use 之前）
+    const reasoning = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : ''
+    if (reasoning.length > 0) {
+      if (thinkingBlockIndex == null && textBlockIndex == null && toolBlocks.size === 0) {
+        thinkingBlockIndex = nextIndex++
+        emit('content_block_start', {
+          type: 'content_block_start',
+          index: thinkingBlockIndex,
+          content_block: { type: 'thinking', thinking: '' },
+        })
+        openBlocks.push(thinkingBlockIndex)
+      }
+      if (thinkingBlockIndex != null && !closed.has(thinkingBlockIndex)) {
+        emit('content_block_delta', {
+          type: 'content_block_delta',
+          index: thinkingBlockIndex,
+          delta: { type: 'thinking_delta', thinking: reasoning },
+        })
+      }
+    }
+
+    // 文本增量
     if (typeof delta.content === 'string' && delta.content.length > 0) {
+      closeThinking()
       if (textBlockIndex == null) {
         textBlockIndex = nextIndex++
         emit('content_block_start', {
@@ -379,7 +413,8 @@ export function createAnthropicStreamTranslator({ model = '', id } = {}) {
     }
 
     // 工具调用增量
-    if (Array.isArray(delta.tool_calls)) {
+    if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
+      closeThinking()
       for (const tc of delta.tool_calls) {
         if (!tc || typeof tc !== 'object') continue
         const key = Number.isInteger(tc.index) ? tc.index : 0

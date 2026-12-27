@@ -253,11 +253,37 @@ test('translateResponse：文本 + tool_calls、stop_reason 映射与 usage', ()
   assert.equal(mapStopReason('content_filter'), 'end_turn')
 })
 
-test('流式翻译：文本 + 工具调用 + usage + reasoning 丢弃', () => {
+test('translateResponse：reasoning_content 转成最前的 thinking 块，再跟 text / tool_use', () => {
+  const res = translateResponse({
+    model: 'up-model',
+    choices: [{
+      finish_reason: 'stop',
+      message: { role: 'assistant', reasoning_content: '先想一下', content: '答案是 391' },
+    }],
+  })
+  assert.deepEqual(res.content, [
+    { type: 'thinking', thinking: '先想一下' },
+    { type: 'text', text: '答案是 391' },
+  ])
+
+  const onlyThinking = translateResponse({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', reasoning_content: '只有思考' } }],
+  })
+  assert.deepEqual(onlyThinking.content, [{ type: 'thinking', thinking: '只有思考' }])
+
+  // reasoning_content 为空串时不多出 thinking 块
+  const noThinking = translateResponse({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', reasoning_content: '', content: '好' } }],
+  })
+  assert.deepEqual(noThinking.content, [{ type: 'text', text: '好' }])
+})
+
+test('流式翻译：thinking + 文本 + 工具调用，块序号连续不冲突', () => {
   const tr = createAnthropicStreamTranslator({ model: 'demo-model', id: 'msg_fixed' })
   const evs = []
   evs.push(...tr.start())
   evs.push(...tr.push({ choices: [{ delta: { role: 'assistant', reasoning_content: '想一想' } }] }))
+  evs.push(...tr.push({ choices: [{ delta: { reasoning_content: '再想想' } }] }))
   evs.push(...tr.push({ choices: [{ delta: { content: 'he' } }] }))
   evs.push(...tr.push({ choices: [{ delta: { content: 'llo' } }] }))
   evs.push(...tr.push({
@@ -272,6 +298,7 @@ test('流式翻译：文本 + 工具调用 + usage + reasoning 丢弃', () => {
 
   assert.deepEqual(evs.map(e => e.type), [
     'message_start',
+    'content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_stop',
     'content_block_start', 'content_block_delta', 'content_block_delta',
     'content_block_start', 'content_block_delta', 'content_block_delta',
     'content_block_start', 'content_block_delta',
@@ -279,20 +306,46 @@ test('流式翻译：文本 + 工具调用 + usage + reasoning 丢弃', () => {
     'message_delta', 'message_stop',
   ])
   assert.equal(evs[0].data.message.id, 'msg_fixed')
-  assert.deepEqual(evs[1].data, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
-  assert.deepEqual(evs[2].data.delta, { type: 'text_delta', text: 'he' })
-  assert.deepEqual(evs[4].data, { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'call_1', name: 'read_file', input: {} } })
-  assert.equal(evs[5].data.delta.type, 'input_json_delta')
-  assert.equal(evs[5].data.delta.partial_json, '{')
-  assert.equal(evs[6].data.index, 1)
-  assert.equal(evs[6].data.delta.partial_json, '"p":1}')
-  assert.equal(evs[7].data.index, 2)
-  assert.equal(evs[7].data.content_block.id, 'call_2')
-  assert.equal(evs[12].data.delta.stop_reason, 'tool_use')
-  assert.deepEqual(evs[12].data.usage, { input_tokens: 9, output_tokens: 6 })
-  assert.deepEqual(evs[13].data, { type: 'message_stop' })
+  // thinking 块在最前，序号 0
+  assert.deepEqual(evs[1].data, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })
+  assert.deepEqual(evs[2].data, { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '想一想' } })
+  assert.deepEqual(evs[3].data, { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '再想想' } })
+  assert.deepEqual(evs[4].data, { type: 'content_block_stop', index: 0 })
+  // text 块顺延为 1
+  assert.deepEqual(evs[5].data, { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })
+  assert.deepEqual(evs[6].data.delta, { type: 'text_delta', text: 'he' })
+  assert.equal(evs[7].data.index, 1)
+  // tool_use 块顺延为 2、3
+  assert.deepEqual(evs[8].data, { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'call_1', name: 'read_file', input: {} } })
+  assert.equal(evs[9].data.delta.type, 'input_json_delta')
+  assert.equal(evs[9].data.delta.partial_json, '{')
+  assert.equal(evs[10].data.index, 2)
+  assert.equal(evs[10].data.delta.partial_json, '"p":1}')
+  assert.equal(evs[11].data.index, 3)
+  assert.equal(evs[11].data.content_block.id, 'call_2')
+  assert.equal(evs[12].data.index, 3)
+  assert.deepEqual(evs[13].data, { type: 'content_block_stop', index: 1 })
+  assert.deepEqual(evs[14].data, { type: 'content_block_stop', index: 2 })
+  assert.deepEqual(evs[15].data, { type: 'content_block_stop', index: 3 })
+  assert.equal(evs[16].data.delta.stop_reason, 'tool_use')
+  assert.deepEqual(evs[16].data.usage, { input_tokens: 9, output_tokens: 6 })
+  assert.deepEqual(evs[17].data, { type: 'message_stop' })
   // SSE 帧格式
-  assert.match(formatSse('message_stop', evs[13].data), /^event: message_stop\ndata: \{"type":"message_stop"\}\n\n$/)
+  assert.match(formatSse('message_stop', evs[17].data), /^event: message_stop\ndata: \{"type":"message_stop"\}\n\n$/)
+})
+
+test('流式翻译：没有 reasoning_content 时行为与旧版一致', () => {
+  const tr = createAnthropicStreamTranslator({ model: 'demo-model', id: 'msg_fixed' })
+  const evs = []
+  evs.push(...tr.start())
+  evs.push(...tr.push({ choices: [{ delta: { content: 'hi' } }] }))
+  evs.push(...tr.finish())
+  assert.deepEqual(evs.map(e => e.type), [
+    'message_start', 'content_block_start', 'content_block_delta',
+    'content_block_stop', 'message_delta', 'message_stop',
+  ])
+  assert.deepEqual(evs[1].data, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
+  assert.ok(!evs.some(e => e.data?.content_block?.type === 'thinking'))
 })
 
 test('错误映射与 token 估算', () => {
@@ -345,7 +398,7 @@ async function startUpstream() {
       if (body.stream) {
         const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`)
         res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-        send({ choices: [{ delta: { role: 'assistant', reasoning_content: 'ignore' } }] })
+        send({ choices: [{ delta: { role: 'assistant', reasoning_content: '先思考' } }] })
         send({ choices: [{ delta: { content: 'hel' } }] })
         send({ choices: [{ delta: { content: 'lo' } }] })
         send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"pa' } }] } }] })
@@ -443,14 +496,19 @@ test('/v1/messages：非流式、流式、claude 兜底、count_tokens、错误�
     assert.deepEqual(events[0].data.message.content, [])
     assert.equal(events[0].data.message.model, 'demo-model')
     assert.ok(events.some(e => e.event === 'content_block_delta' && e.data.delta.type === 'text_delta' && e.data.delta.text === 'hel'))
+    const thinkingStart = events.find(e => e.event === 'content_block_start' && e.data.content_block.type === 'thinking')
+    assert.ok(thinkingStart)
+    assert.deepEqual(thinkingStart.data, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })
+    assert.ok(events.some(e => e.event === 'content_block_delta' && e.data.index === 0 && e.data.delta.type === 'thinking_delta' && e.data.delta.thinking === '先思考'))
     const toolStart = events.find(e => e.event === 'content_block_start' && e.data.content_block.type === 'tool_use')
     assert.ok(toolStart)
+    assert.equal(toolStart.data.index, 2)
     assert.equal(toolStart.data.content_block.id, 'call_1')
     assert.equal(toolStart.data.content_block.name, 'read_file')
     const partials = events.filter(e => e.data?.delta?.type === 'input_json_delta').map(e => e.data.delta.partial_json).join('')
     assert.deepEqual(JSON.parse(partials), { path: 'a.txt' })
     const stops = events.filter(e => e.event === 'content_block_stop').map(e => e.data.index)
-    assert.deepEqual(stops, [0, 1])
+    assert.deepEqual(stops, [0, 1, 2])
     const deltaEv = events.find(e => e.event === 'message_delta')
     assert.equal(deltaEv.data.delta.stop_reason, 'tool_use')
     assert.equal(deltaEv.data.usage.output_tokens, 5)
