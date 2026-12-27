@@ -1,6 +1,7 @@
 // 我的 AI · 会话列表（桌面会话栏 / 移动端会话页）：新建会话、搜索、项目筛选、删除会话。
 // 列表样式对齐 g UI（zen-gitsync）的会话侧栏：紧凑行 + 时间/条数 + 选中态主色竖条。
 import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from '/vendor/vue.esm-browser.prod.js'
+// 项目筛选做成单行下拉（见模板 .my-project-select）：项目多时不再铺一屏 chips
 import { myApi } from './api.js'
 import { fmt, toast } from '../core.js'
 import { Icon, Modal, Confirm, Empty } from '../ui.js'
@@ -81,10 +82,41 @@ export const SessionsView = defineComponent({
       }
     }
 
-    function pickProject(path) {
-      activeProject.value = activeProject.value === path ? '' : path
+    // ── 项目筛选下拉 ──
+    const projectOpen = ref(false)
+    const projQuery = ref('')
+    const projWrap = ref(null)
+    const projMenu = ref(null)
+    const projPos = ref({ top: 0, left: 0, width: 0 })
+
+    const filteredProjects = computed(() => {
+      const kw = projQuery.value.trim().toLowerCase()
+      if (!kw) return projectList.value
+      return projectList.value.filter(p => `${p.name} ${p.path}`.toLowerCase().includes(kw))
+    })
+    const pickerLabel = computed(() => (activeProject.value ? projectName(activeProject.value) : '全部项目'))
+
+    function toggleProjectMenu() {
+      if (projectOpen.value) { projectOpen.value = false; return }
+      projQuery.value = ''
+      const r = projWrap.value?.getBoundingClientRect()
+      if (r) projPos.value = { top: Math.round(r.bottom + 6), left: Math.round(r.left), width: Math.round(r.width) }
+      projectOpen.value = true
+    }
+
+    function selectProject(path) {
+      projectOpen.value = false
+      if (activeProject.value === path) return
+      activeProject.value = path
       loadSessions()
     }
+
+    function onDocMouseDown(e) {
+      if (!projectOpen.value) return
+      if (projWrap.value?.contains(e.target) || projMenu.value?.contains(e.target)) return
+      projectOpen.value = false
+    }
+    function onWinResize() { projectOpen.value = false }
 
     watch(q, () => {
       clearTimeout(searchTimer)
@@ -93,10 +125,19 @@ export const SessionsView = defineComponent({
     watch(() => props.device.id, () => {
       activeProject.value = ''
       q.value = ''
+      projectOpen.value = false
       loadAll()
     })
-    onBeforeUnmount(() => clearTimeout(searchTimer))
-    onMounted(loadAll)
+    onBeforeUnmount(() => {
+      clearTimeout(searchTimer)
+      document.removeEventListener('mousedown', onDocMouseDown, true)
+      window.removeEventListener('resize', onWinResize)
+    })
+    onMounted(() => {
+      loadAll()
+      document.addEventListener('mousedown', onDocMouseDown, true)
+      window.addEventListener('resize', onWinResize)
+    })
 
     const projectList = computed(() => {
       const map = new Map()
@@ -143,7 +184,9 @@ export const SessionsView = defineComponent({
     return {
       projects, sessions, loading, offline, errorMsg, q, activeProject, newOpen, confirmDelete,
       projectList, fmt, baseName, projectName, refresh: loadSessions,
-      loadAll, loadSessions, pickProject, openSession, startNew, removeSession,
+      projectOpen, projQuery, projWrap, projMenu, projPos, filteredProjects, pickerLabel,
+      toggleProjectMenu, selectProject,
+      loadAll, loadSessions, openSession, startNew, removeSession,
     }
   },
   template: `
@@ -171,10 +214,39 @@ export const SessionsView = defineComponent({
           <input v-model="q" type="search" placeholder="搜索会话标题或内容" enterkeyhint="search"/>
         </label>
 
-        <div v-if="projectList.length" class="chips selectable project-chips">
-          <button class="chip" :class="{ on: !activeProject }" @click="pickProject('')">全部项目</button>
-          <button v-for="p in projectList" :key="p.path" class="chip" :class="{ on: activeProject === p.path }"
-                  :title="p.path" @click="pickProject(p.path)">{{ p.name }}</button>
+        <div v-if="projectList.length" ref="projWrap" class="my-project-select">
+          <button type="button" class="my-project-btn" :class="{ on: !!activeProject, open: projectOpen }"
+                  :title="activeProject || '全部项目'" @click="toggleProjectMenu">
+            <Icon name="device" :size="14"/>
+            <span class="my-project-label truncate">{{ pickerLabel }}</span>
+            <span class="my-project-n">{{ activeProject ? '已筛选' : projectList.length + ' 个项目' }}</span>
+            <Icon name="down" :size="14" class="my-project-caret"/>
+          </button>
+          <div v-if="projectOpen" ref="projMenu" class="my-project-menu"
+               :style="{ top: projPos.top + 'px', left: projPos.left + 'px', width: projPos.width + 'px' }">
+            <label class="my-project-search">
+              <Icon name="search" :size="13"/>
+              <input v-model="projQuery" type="search" placeholder="筛选项目…" @keydown.esc="projectOpen = false"/>
+            </label>
+            <ul class="my-project-list">
+              <li>
+                <button type="button" :class="{ on: !activeProject }" @click="selectProject('')">
+                  <span class="my-project-option-text"><strong>全部项目</strong></span>
+                  <Icon v-if="!activeProject" name="check" :size="14"/>
+                </button>
+              </li>
+              <li v-for="p in filteredProjects" :key="p.path">
+                <button type="button" :class="{ on: activeProject === p.path }" :title="p.path" @click="selectProject(p.path)">
+                  <span class="my-project-option-text">
+                    <strong class="truncate">{{ p.name }}</strong>
+                    <span class="dim small mono truncate">{{ p.path }}</span>
+                  </span>
+                  <Icon v-if="activeProject === p.path" name="check" :size="14"/>
+                </button>
+              </li>
+            </ul>
+            <p v-if="!filteredProjects.length" class="dim small my-project-empty">没有匹配的项目</p>
+          </div>
         </div>
 
         <div v-if="loading && !sessions.length" class="my-hint dim small">正在读取会话…</div>

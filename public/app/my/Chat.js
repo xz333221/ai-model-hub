@@ -1,6 +1,6 @@
 // 我的 AI · 聊天主区：消息气泡、Markdown 渲染、SSE 流式逐字显示、停止生成。
-import { defineComponent, ref, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
-import { myApi } from './api.js'
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
+import { myApi, myAuth } from './api.js'
 import { toast } from '../core.js'
 import { Icon, Empty } from '../ui.js'
 import { renderMarkdown, renderPlain } from './markdown.js'
@@ -31,6 +31,10 @@ export const ChatView = defineComponent({
     const textarea = ref(null)
     let controller = null
     let raf = null
+
+    // 消息头像：助手用内置 logo，用户用账号首字母（账号没有头像字段）
+    const userAccount = computed(() => String(myAuth.user?.account || ''))
+    const userInitial = computed(() => (userAccount.value.trim().slice(0, 1) || '我').toUpperCase())
 
     function scrollBottom() {
       if (raf) return
@@ -226,6 +230,7 @@ export const ChatView = defineComponent({
     return {
       messages, currentSessionId, chatTitle, loading, streaming, statusText, input, errorMsg,
       scroller, textarea, renderMarkdown, renderPlain, send, stop, onKeydown, loadHistory,
+      userAccount, userInitial,
     }
   },
   template: `
@@ -250,11 +255,15 @@ export const ChatView = defineComponent({
                :hint="projectPath ? '直接输入消息发送，设备端会继续对话' : '输入消息发送即可'"/>
         <div v-else class="chat-messages">
           <div v-for="(m, i) in messages" :key="m.id || i" class="msg-row" :class="m.role">
+            <span v-if="m.role === 'assistant'" class="msg-ava assistant" aria-hidden="true">
+              <img src="/assets/logo.svg" alt="" width="18" height="18"/>
+            </span>
             <div class="msg-bubble" :class="{ error: m.error, streaming: m.streaming, stopped: m.stopped }">
               <div v-if="m.role === 'assistant'" class="md" v-html="renderMarkdown(m.content)"></div>
               <div v-else class="msg-plain" v-html="renderPlain(m.content)"></div>
               <span v-if="m.streaming && !m.content" class="typing">正在思考<i></i><i></i><i></i></span>
             </div>
+            <span v-if="m.role !== 'assistant'" class="msg-ava user" :title="userAccount" aria-hidden="true">{{ userInitial }}</span>
           </div>
           <div v-if="statusText" class="chat-status dim small">{{ statusText }}</div>
         </div>
