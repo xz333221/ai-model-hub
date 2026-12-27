@@ -246,6 +246,16 @@ export function translateResponse(chat, { model = '', id } = {}) {
   const msg = choice?.message && typeof choice.message === 'object' ? choice.message : {}
   const output = []
   const content = typeof msg.content === 'string' ? msg.content : ''
+  // 推理内容（上游 chat/completions 的 reasoning_content）→ Responses 的 reasoning item。
+  // 必须排在 message / function_call 之前，与流式那套的时序一致。
+  const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : ''
+  if (reasoning) {
+    output.push({
+      id: newItemId('rs'),
+      type: 'reasoning',
+      summary: [{ type: 'summary_text', text: reasoning }],
+    })
+  }
   if (content) {
     output.push({
       id: newItemId(),
@@ -294,6 +304,7 @@ export function createResponsesStreamTranslator({ model = '', id } = {}) {
   const responseId = id || newResponseId()
   const createdAt = Math.floor(Date.now() / 1000)
   const output = []
+  let reasoningItem = null
   let textItem = null
   let nextIndex = 0
   let started = false
@@ -318,6 +329,30 @@ export function createResponsesStreamTranslator({ model = '', id } = {}) {
     started = true
     emit('response.created', { type: 'response.created', response: baseResponse('in_progress') })
     emit('response.in_progress', { type: 'response.in_progress', response: baseResponse('in_progress') })
+  }
+
+  // 上游 chat/completions 的 delta.reasoning_content（DeepSeek / 百炼等模型的思考内容）
+  // → Responses 协议的 reasoning item + reasoning summary 事件流。
+  // Codex CLI 只认摘要这一路：它把 summary 聚成 ThreadItem::Reasoning，`exec --json` 再以
+  // { type:'reasoning', text } 事件吐出来（zen-gitsync 等消费端据此显示「思考过程」）。
+  // 事件字段与 OpenAI 官方 Responses 流对齐（item_id / output_index / summary_index / part）。
+  // 与 anthropic.mjs 的 thinking 块同一条时序约束：只能排在正文 / 工具调用之前。
+  function ensureReasoningItem() {
+    if (reasoningItem) return reasoningItem
+    reasoningItem = { id: newItemId('rs'), outputIndex: nextIndex++, text: '' }
+    emit('response.output_item.added', {
+      type: 'response.output_item.added',
+      output_index: reasoningItem.outputIndex,
+      item: { id: reasoningItem.id, type: 'reasoning', summary: [] },
+    })
+    emit('response.reasoning_summary_part.added', {
+      type: 'response.reasoning_summary_part.added',
+      item_id: reasoningItem.id,
+      output_index: reasoningItem.outputIndex,
+      summary_index: 0,
+      part: { type: 'summary_text', text: '' },
+    })
+    return reasoningItem
   }
 
   function ensureTextItem() {
@@ -351,8 +386,21 @@ export function createResponsesStreamTranslator({ model = '', id } = {}) {
     if (!choice) return drain()
     const delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {}
 
-    // 推理内容：Responses 的 reasoning summary 事件 Codex 期望较严格，这里不伪造，
-    // 只把正文与工具调用翻译过去（思考内容对最终回答/工具调用没有影响）。
+    // 推理内容：上游 reasoning_content → reasoning summary 增量。
+    // 正文 / 工具调用开始后再来的推理不再另开 item（summary 必须排在输出最前面）。
+    const reasoning = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : ''
+    if (reasoning.length > 0 && (reasoningItem || (!textItem && toolItems.size === 0))) {
+      const item = ensureReasoningItem()
+      item.text += reasoning
+      emit('response.reasoning_summary_text.delta', {
+        type: 'response.reasoning_summary_text.delta',
+        item_id: item.id,
+        output_index: item.outputIndex,
+        summary_index: 0,
+        delta: reasoning,
+      })
+    }
+
     if (typeof delta.content === 'string' && delta.content.length > 0) {
       const item = ensureTextItem()
       item.text += delta.content
@@ -417,6 +465,37 @@ export function createResponsesStreamTranslator({ model = '', id } = {}) {
     if (finished) return drain()
     ensureStart()
     finished = true
+
+    if (reasoningItem) {
+      emit('response.reasoning_summary_text.done', {
+        type: 'response.reasoning_summary_text.done',
+        item_id: reasoningItem.id,
+        output_index: reasoningItem.outputIndex,
+        summary_index: 0,
+        text: reasoningItem.text,
+      })
+      emit('response.reasoning_summary_part.done', {
+        type: 'response.reasoning_summary_part.done',
+        item_id: reasoningItem.id,
+        output_index: reasoningItem.outputIndex,
+        summary_index: 0,
+        part: { type: 'summary_text', text: reasoningItem.text },
+      })
+      emit('response.output_item.done', {
+        type: 'response.output_item.done',
+        output_index: reasoningItem.outputIndex,
+        item: {
+          id: reasoningItem.id,
+          type: 'reasoning',
+          summary: [{ type: 'summary_text', text: reasoningItem.text }],
+        },
+      })
+      output.push({
+        id: reasoningItem.id,
+        type: 'reasoning',
+        summary: [{ type: 'summary_text', text: reasoningItem.text }],
+      })
+    }
 
     if (textItem) {
       emit('response.output_text.done', {

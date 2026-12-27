@@ -162,6 +162,17 @@ test('translateResponse：文本 + tool_calls + usage', () => {
   })
 })
 
+test('translateResponse：reasoning_content → 排在最前的 reasoning item', () => {
+  const res = translateResponse({
+    choices: [{ message: { role: 'assistant', content: '好', reasoning_content: '先想一下' } }],
+  }, { model: 'demo-model' })
+  assert.equal(res.output.length, 2)
+  assert.equal(res.output[0].type, 'reasoning')
+  assert.deepEqual(res.output[0].summary, [{ type: 'summary_text', text: '先想一下' }])
+  assert.equal(res.output[1].type, 'message')
+  assert.equal(res.output[1].content[0].text, '好')
+})
+
 // ──────────── 纯翻译：流式 ────────────
 
 test('流式翻译：created → 文本增量 → 工具调用增量 → completed', () => {
@@ -189,19 +200,31 @@ test('流式翻译：created → 文本增量 → 工具调用增量 → complet
     evs.filter(e => e.type === 'response.output_text.delta').map(e => e.data.delta),
     ['he', 'llo'],
   )
+  // 推理内容 → reasoning item + summary 增量（Codex CLI 靠这条拿到思考内容）
+  const rsAdded = evs.find(e => e.type === 'response.output_item.added' && e.data.item.type === 'reasoning')
+  assert.ok(rsAdded)
+  assert.ok(types.includes('response.reasoning_summary_part.added'))
+  assert.deepEqual(
+    evs.filter(e => e.type === 'response.reasoning_summary_text.delta').map(e => e.data.delta),
+    ['想一想'],
+  )
+  assert.ok(types.includes('response.reasoning_summary_text.done'))
+  assert.ok(types.includes('response.reasoning_summary_part.done'))
   assert.deepEqual(
     evs.filter(e => e.type === 'response.function_call_arguments.delta').map(e => e.data.delta),
     ['{"pa', 'th":"a.txt"}'],
   )
   const completed = evs.at(-1).data.response
   assert.equal(completed.status, 'completed')
-  assert.equal(completed.output.length, 2)
-  assert.equal(completed.output[0].type, 'message')
-  assert.equal(completed.output[0].content[0].text, 'hello')
-  assert.equal(completed.output[1].type, 'function_call')
-  assert.equal(completed.output[1].name, 'read_file')
-  assert.equal(completed.output[1].arguments, '{"path":"a.txt"}')
-  assert.equal(completed.output[1].call_id, 'call_1')
+  assert.equal(completed.output.length, 3)
+  assert.equal(completed.output[0].type, 'reasoning')
+  assert.deepEqual(completed.output[0].summary, [{ type: 'summary_text', text: '想一想' }])
+  assert.equal(completed.output[1].type, 'message')
+  assert.equal(completed.output[1].content[0].text, 'hello')
+  assert.equal(completed.output[2].type, 'function_call')
+  assert.equal(completed.output[2].name, 'read_file')
+  assert.equal(completed.output[2].arguments, '{"path":"a.txt"}')
+  assert.equal(completed.output[2].call_id, 'call_1')
   assert.deepEqual(completed.usage, {
     input_tokens: 12,
     input_tokens_details: { cached_tokens: 0 },
@@ -209,6 +232,19 @@ test('流式翻译：created → 文本增量 → 工具调用增量 → complet
     output_tokens_details: { reasoning_tokens: 0 },
     total_tokens: 17,
   })
+})
+
+test('流式翻译：正文开始后才到的 reasoning_content 不再另开 reasoning item', () => {
+  const tr = createResponsesStreamTranslator({ model: 'm' })
+  tr.start()
+  const evs = [
+    ...tr.push({ choices: [{ delta: { content: '好' } }] }),
+    ...tr.push({ choices: [{ delta: { reasoning_content: '迟到的思考' } }] }),
+    ...tr.finish(),
+  ]
+  assert.equal(evs.filter(e => e.type === 'response.reasoning_summary_text.delta').length, 0)
+  assert.equal(evs.at(-1).data.response.output.length, 1)
+  assert.equal(evs.at(-1).data.response.output[0].type, 'message')
 })
 
 test('流式翻译：没有文本只有工具调用 / fail 终态 / token 估算', () => {
@@ -370,7 +406,9 @@ test('/v1/responses：非流式、流式、鉴权与错误形状', async () => {
     const args = events.filter(e => e.event === 'response.function_call_arguments.delta').map(e => e.data.delta).join('')
     assert.deepEqual(JSON.parse(args), { path: 'a.txt' })
     assert.equal(events.at(-1).event, 'response.completed')
-    assert.equal(events.at(-1).data.response.output.length, 2)
+    assert.equal(events.at(-1).data.response.output.length, 3)
+    assert.equal(events.at(-1).data.response.output[0].type, 'reasoning')
+    assert.ok(events.some(e => e.event === 'response.reasoning_summary_text.delta' && e.data.delta === '先思考'))
     assert.equal(upstream.seen.at(-1).body.stream_options.include_usage, true)
     assert.equal(upstream.seen.at(-1).body.tools[0].function.name, 'read_file')
 
