@@ -348,3 +348,44 @@ a:hover { text-decoration: underline; }
 @media (max-width: 380px) {
   .bind-code { font-size: 26px; letter-spacing: 0.1em; }
 }
+
+/* ───── 聊天区：zen-ai-chat-ui 的 ChatContainer（g UI 同款）───── */
+.my-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.my-chat-body > .acu-chat { flex: 1; min-height: 0; height: auto; }
+.my-chat-loading { padding: 28px 0; text-align: center; }
+
+/* Agent 引擎 / 模型选择条（数据来自设备端 agent.options） */
+.my-chat-tools {
+  flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: 920px;
+  margin: 0 auto; padding: 10px 14px 0;
+}
+.my-sel { position: relative; min-width: 0; }
+.my-sel-btn {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 190px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: var(--text);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.12) inset; transition: background 0.14s;
+}
+.my-sel-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); }
+.my-sel-btn.open { background: rgba(109, 140, 255, 0.16); color: #c3d1ff; }
+.my-sel-btn.locked, .my-sel-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.my-sel-btn > .ico:first-child { color: var(--muted); }
+.my-sel-btn.open > .ico:first-child { color: var(--accent); }
+.my-sel-caret { flex: none; color: var(--muted); transition: transform 0.15s; }
+.my-sel-btn.open .my-sel-caret { transform: rotate(180deg); }
+.my-sel-menu {
+  position: fixed; z-index: 90; display: flex; flex-direction: column; gap: 1px;
+  max-height: min(320px, 55vh); overflow-y: auto; padding: 5px 6px; border-radius: 13px;
+  background: linear-gradient(180deg, #131b2e, #0d1322);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(148, 163, 184, 0.14);
+}
+.my-sel-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.my-sel-menu button:hover { background: rgba(255, 255, 255, 0.06); }
+.my-sel-menu button.on { background: rgba(109, 140, 255, 0.18); color: #c3d1ff; }
+.my-sel-menu button > .ico { flex: none; color: var(--accent); }
+.my-sel-name { flex: 1; min-width: 0; }
+.my-sel-tip { padding: 8px 10px 4px; box-shadow: 0 -1px 0 0 var(--line); }
+.my-chat-status { margin-left: auto; }

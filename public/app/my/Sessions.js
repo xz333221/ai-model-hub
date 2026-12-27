@@ -1,6 +1,6 @@
 // 我的 AI · 会话列表（桌面会话栏 / 移动端会话页）：新建会话、搜索、项目筛选、删除会话。
 // 列表样式对齐 g UI（zen-gitsync）的会话侧栏：紧凑行 + 时间/条数 + 选中态主色竖条。
-import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from '/vendor/vue.esm-browser.prod.js'
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 // 项目筛选做成单行下拉（见模板 .my-project-select）：项目多时不再铺一屏 chips
 import { myApi } from './api.js'
 import { fmt, toast } from '../core.js'

@@ -1,6 +1,6 @@
 // 「我的 AI」入口：登录/注册 + 桌面三栏（设备 / 会话 / 聊天），移动端单栏分屏。
 // 视觉与布局对齐 g UI（zen-gitsync）的会话列表 + 聊天主区。
-import { defineComponent, ref, computed, watch, onMounted, onBeforeUnmount } from '/vendor/vue.esm-browser.prod.js'
+import { defineComponent, ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { myAuth, myApi, loadMe } from './api.js'
 import { DevicesView } from './Devices.js'
 import { SessionsView } from './Sessions.js'

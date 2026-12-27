@@ -1,5 +1,5 @@
 // 我的 AI · 设备列表（桌面左侧设备栏 / 移动端设备页）：在线状态、添加设备（一次性绑定码）、改名、解绑。
-import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { myAuth, myApi } from './api.js'
 import { fmt, toast } from '../core.js'
 import { Icon, Modal, Confirm, Empty } from '../ui.js'

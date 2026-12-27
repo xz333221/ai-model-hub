@@ -1,3 +1,7 @@
 data/
 node_modules/
 *.log
+# /my 打包产物（npm run build 生成）
+public/app/my/my-bundle.js
+public/app/my/my-bundle.css
+public/app/my/my-assets/

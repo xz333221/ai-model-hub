@@ -217,6 +217,10 @@ export function createUserApi({ userStore, relay, options = {} }) {
     forward(req, res, 'sessions.list', params)
   })
 
+  // 引擎 / 模型选项：设备端 agent.options —— 引擎清单（g ai + 外部 CLI）+ 本机配置的模型列表
+  router.get('/user/devices/:id/agent-options', requireUser, (req, res) => {
+    forward(req, res, 'agent.options', {})
+  })
   router.get('/user/devices/:id/sessions/:sessionId', requireUser, (req, res) => {
     forward(req, res, 'sessions.get', { sessionId: req.params.sessionId })
   })

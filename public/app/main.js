@@ -10,7 +10,6 @@ import { LogsView } from './views/logs.js'
 import { SecurityView } from './views/security.js'
 import { DocsView } from './views/docs.js'
 import { SettingsView } from './views/settings.js'
-import { MyApp } from './my/MyApp.js'
 
 const NAV = [
   { key: 'overview', label: '总览', icon: 'grid' },
@@ -178,8 +177,23 @@ const App = defineComponent({
   `,
 })
 
+// /my 走独立打包产物（my-bundle.js：带上 zen-ai-chat-ui 等 npm 依赖与它自己的 Vue），
+// 管理端照旧用 /vendor 里的 Vue，两边互不干扰。
+function mountMyPage() {
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = '/app/my/my-bundle.css'
+  document.head.appendChild(link)
+  import('/app/my/my-bundle.js')
+    .then((mod) => mod.mountMyApp(document.getElementById('app')))
+    .catch((err) => {
+      const el = document.getElementById('app')
+      if (el) el.innerHTML = '<div class="boot"><p class="dim">页面加载失败：' + String((err && err.message) || err) + '</p></div>'
+    })
+}
+
 if (location.pathname === '/my' || location.pathname.startsWith('/my/')) {
-  createApp(MyApp).mount('#app')
+  mountMyPage()
 } else {
   createApp(App).mount('#app')
 }

@@ -1,16 +1,23 @@
-// 我的 AI · 聊天主区：消息气泡、Markdown 渲染、SSE 流式逐字显示、停止生成。
-import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from '/vendor/vue.esm-browser.prod.js'
+// 我的 AI · 聊天主区：消息列表 / 输入框直接用 g UI 同款 zen-ai-chat-ui 的 ChatContainer，
+// 这里只管设备中继的 SSE 流式收发、历史加载、以及上方的 Agent 引擎 / 模型选择。
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ChatContainer } from 'zen-ai-chat-ui'
 import { myApi, myAuth } from './api.js'
 import { toast } from '../core.js'
-import { Icon, Empty } from '../ui.js'
-import { renderMarkdown, renderPlain } from './markdown.js'
+import { Icon } from '../ui.js'
 
 let msgSeq = 0
 const genId = prefix => `${prefix}-${Date.now()}-${++msgSeq}`
 
+function userAvatarOf(initial) {
+  const ch = String(initial || '我').slice(0, 1) || '我'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5878f5"/><stop offset="1" stop-color="#4767e8"/></linearGradient></defs><rect width="64" height="64" rx="32" fill="url(#g)"/><text x="32" y="43" font-size="30" font-weight="700" font-family="system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" fill="#ffffff" text-anchor="middle">${ch}</text></svg>`
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+
 export const ChatView = defineComponent({
   name: 'ChatView',
-  components: { Icon, Empty },
+  components: { Icon, ChatContainer },
   props: {
     device: { type: Object, required: true },
     sessionId: { type: String, default: '' },
@@ -25,32 +32,79 @@ export const ChatView = defineComponent({
     const loading = ref(false)
     const streaming = ref(false)
     const statusText = ref('')
-    const input = ref('')
     const errorMsg = ref('')
-    const scroller = ref(null)
-    const textarea = ref(null)
     let controller = null
-    let raf = null
 
-    // 消息头像：助手用内置 logo，用户用账号首字母（账号没有头像字段）
+    // 头像：助手用内置 logo，用户用账号首字母生成的 SVG（账号没有头像字段）
     const userAccount = computed(() => String(myAuth.user?.account || ''))
     const userInitial = computed(() => (userAccount.value.trim().slice(0, 1) || '我').toUpperCase())
+    const assistantAvatar = computed(() => '/assets/logo.svg')
+    const userAvatar = computed(() => userAvatarOf(userInitial.value))
 
-    function scrollBottom() {
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = null
-        const el = scroller.value
-        if (el) el.scrollTop = el.scrollHeight
-      })
-    }
-    function jumpBottom() {
-      nextTick(() => {
-        const el = scroller.value
-        if (el) el.scrollTop = el.scrollHeight
-      })
+    // ── Agent 引擎 / 模型选择（数据来自设备端 agent.options）──
+    const options = ref({ engines: [], models: [] })
+    const optionsReady = ref(false)
+    const engine = ref('gai')
+    const model = ref('')
+    const menu = ref('')               // '' | 'engine' | 'model'
+    const menuPos = ref({ top: 0, left: 0, width: 0 })
+    const engineWrap = ref(null)
+    const modelWrap = ref(null)
+
+    const engineLocked = computed(() => Boolean(currentSessionId.value))
+    const engineName = computed(() => options.value.engines.find(e => e.id === engine.value)?.name || 'g ai')
+    const modelLabel = computed(() => options.value.models.find(m => m.model === model.value)?.name || model.value)
+    const modelTitle = computed(() => (options.value.models.length ? `模型：${modelLabel.value}` : '设备没有返回可选模型'))
+
+    async function loadOptions() {
+      try {
+        const data = await myApi(`/user/devices/${props.device.id}/agent-options`)
+        const engines = Array.isArray(data?.engines) ? data.engines.filter(e => e && e.id) : []
+        const models = Array.isArray(data?.models) ? data.models.filter(m => m && m.model) : []
+        options.value = { engines, models }
+        if (engines.length && !engines.some(e => e.id === engine.value)) engine.value = engines[0].id
+        if (models.length) {
+          const def = models.find(m => m.isDefault) || models[0]
+          model.value = def.model
+        }
+        optionsReady.value = engines.length > 0
+      } catch {
+        // 旧版设备端不认识 agent.options（未知方法）或设备离线：静默降级，不显示选择器
+        optionsReady.value = false
+      }
     }
 
+    function toggleMenu(kind) {
+      if (menu.value === kind) { menu.value = ''; return }
+      const el = (kind === 'engine' ? engineWrap : modelWrap).value
+      const r = el?.getBoundingClientRect()
+      const vw = window.innerWidth || 1024
+      if (r) {
+        const left = Math.max(8, Math.round(r.left))
+        const width = Math.min(Math.max(200, Math.round(r.width)), vw - left - 8)
+        menuPos.value = { top: Math.round(r.bottom + 6), left, width }
+      }
+      menu.value = kind
+    }
+    function onDocMouseDown(e) {
+      if (!menu.value) return
+      const a = engineWrap.value
+      const b = modelWrap.value
+      if ((a && a.contains(e.target)) || (b && b.contains(e.target))) return
+      menu.value = ''
+    }
+    function onWinResize() { menu.value = '' }
+    function pickEngine(id) {
+      if (engineLocked.value) return
+      engine.value = id
+      menu.value = ''
+    }
+    function pickModel(m) {
+      model.value = m
+      menu.value = ''
+    }
+
+    // ── 历史加载 ──
     async function loadHistory() {
       if (!props.sessionId) return
       loading.value = true
@@ -64,8 +118,8 @@ export const ChatView = defineComponent({
           id: m.id || genId('m'),
           role: m.role === 'user' ? 'user' : 'assistant',
           content: String(m.content ?? ''),
+          status: 'done',
         }))
-        jumpBottom()
       } catch (e) {
         if (e.status === 503) errorMsg.value = '设备不在线，请确认电脑上的 g ai 已启动并已连接。'
         else if (e.status !== 401) errorMsg.value = e.message
@@ -74,28 +128,25 @@ export const ChatView = defineComponent({
       }
     }
 
+    // ── SSE 事件 ──
     function handleEvent(ev, idx) {
       const m = messages.value[idx]
       if (!m) return
       switch (ev.type) {
         case 'delta':
-          if (typeof ev.text === 'string') {
-            m.content += ev.text
-            scrollBottom()
-          }
+          if (typeof ev.text === 'string') m.content += ev.text
           break
         case 'message': {
           const mm = ev.message || {}
           if (typeof mm.content === 'string' && mm.content) m.content = mm.content
           if (mm.id) m.id = mm.id
-          scrollBottom()
           break
         }
         case 'status':
           statusText.value = ev.text || (ev.status === 'thinking' ? '正在思考…' : ev.status === 'done' ? '' : (ev.status || ''))
           break
         case 'error':
-          if (!m.content) { m.error = true; m.content = ev.message || '生成失败' }
+          if (!m.content) { m.status = 'error'; m.error = ev.message || '生成失败'; m.content = ev.message || '生成失败' }
           toast(ev.message || '生成失败', 'bad')
           break
         case 'result': {
@@ -110,30 +161,32 @@ export const ChatView = defineComponent({
           if (d.session?.title) chatTitle.value = d.session.title
           if (d.message?.content && !m.content) m.content = d.message.content
           if (d.message?.id) m.id = d.message.id
-          scrollBottom()
           break
         }
         default:
       }
     }
 
-    async function send() {
-      const text = input.value.trim()
-      if (!text || streaming.value) return
-      input.value = ''
+    async function send(text) {
+      const t = String(text || '').trim()
+      if (!t || streaming.value) return
       errorMsg.value = ''
-      messages.value.push({ id: genId('u'), role: 'user', content: text })
+      messages.value.push({ id: genId('u'), role: 'user', content: t, status: 'done' })
       const idx = messages.value.length
-      messages.value.push({ id: genId('a'), role: 'assistant', content: '', streaming: true })
+      messages.value.push({ id: genId('a'), role: 'assistant', content: '', status: 'streaming' })
       streaming.value = true
       statusText.value = ''
-      jumpBottom()
 
       const ac = new AbortController()
       controller = ac
-      const body = { text }
+      const body = { text: t }
       if (currentSessionId.value) body.sessionId = currentSessionId.value
-      else if (props.projectPath) body.projectPath = props.projectPath
+      else {
+        if (props.projectPath) body.projectPath = props.projectPath
+        // 引擎只在新建会话时生效（已有会话的引擎由服务端锁定）
+        if (engine.value) body.engine = engine.value
+      }
+      if (model.value) body.model = model.value
 
       try {
         const res = await fetch(`/api/user/devices/${props.device.id}/chat`, {
@@ -177,14 +230,15 @@ export const ChatView = defineComponent({
       } catch (e) {
         const m = messages.value[idx]
         if (e.name === 'AbortError') {
-          if (m) m.stopped = true
+          if (m) { m.stopped = true }
           myApi(`/user/devices/${props.device.id}/abort`, {
             method: 'POST',
             body: currentSessionId.value ? { sessionId: currentSessionId.value } : {},
           }).catch(() => {})
         } else {
           if (m && !m.content) {
-            m.error = true
+            m.status = 'error'
+            m.error = e.message
             m.content = e.status === 503 ? '设备不在线，请确认电脑上的 g ai 已连接。' : `生成失败：${e.message}`
           } else {
             toast(e.message, 'bad')
@@ -196,23 +250,20 @@ export const ChatView = defineComponent({
         statusText.value = ''
         const m = messages.value[idx]
         if (m) {
-          m.streaming = false
           if (m.stopped && !m.content) m.content = '（已停止生成）'
+          if (m.status === 'streaming') m.status = 'done'
         }
-        jumpBottom()
       }
+    }
+
+    function onSend(payload) {
+      const text = typeof payload === 'string' ? payload : payload?.text
+      send(text)
     }
 
     function stop() {
       if (!streaming.value) return
       try { controller?.abort() } catch { /* ignore */ }
-    }
-
-    function onKeydown(e) {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-        e.preventDefault()
-        send()
-      }
     }
 
     onMounted(() => {
@@ -221,16 +272,22 @@ export const ChatView = defineComponent({
         currentSessionId.value = ''
         chatTitle.value = '新会话'
       }
+      loadOptions()
+      document.addEventListener('mousedown', onDocMouseDown, true)
+      window.addEventListener('resize', onWinResize)
     })
     onBeforeUnmount(() => {
-      if (raf) cancelAnimationFrame(raf)
+      document.removeEventListener('mousedown', onDocMouseDown, true)
+      window.removeEventListener('resize', onWinResize)
       try { controller?.abort() } catch { /* ignore */ }
     })
 
     return {
-      messages, currentSessionId, chatTitle, loading, streaming, statusText, input, errorMsg,
-      scroller, textarea, renderMarkdown, renderPlain, send, stop, onKeydown, loadHistory,
-      userAccount, userInitial,
+      messages, currentSessionId, chatTitle, loading, streaming, statusText, errorMsg,
+      userAccount, userInitial, assistantAvatar, userAvatar,
+      options, optionsReady, engine, model, engineLocked, engineName, modelLabel, modelTitle,
+      menu, menuPos, engineWrap, modelWrap,
+      onSend, stop, toggleMenu, pickEngine, pickModel, loadHistory,
     }
   },
   template: `
@@ -244,46 +301,70 @@ export const ChatView = defineComponent({
         <span class="pill" :class="device.online ? 'ok' : 'idle'"><i class="dot"></i>{{ device.online ? '在线' : '离线' }}</span>
       </header>
 
-      <div ref="scroller" class="chat-scroll">
-        <div v-if="loading" class="empty"><p class="dim">正在加载会话…</p></div>
-        <div v-else-if="errorMsg" class="my-banner bad chat-banner">
-          <Icon name="warn" :size="15"/><span>{{ errorMsg }}</span>
-          <button class="hbtn ghost xs" @click="loadHistory">重试</button>
-        </div>
-        <Empty v-else-if="!messages.length" icon="chat"
-               :title="sessionId ? '这个会话还没有消息' : '开始新会话'"
-               :hint="projectPath ? '直接输入消息发送，设备端会继续对话' : '输入消息发送即可'"/>
-        <div v-else class="chat-messages">
-          <div v-for="(m, i) in messages" :key="m.id || i" class="msg-row" :class="m.role">
-            <span v-if="m.role === 'assistant'" class="msg-ava assistant" aria-hidden="true">
-              <img src="/assets/logo.svg" alt="" width="18" height="18"/>
-            </span>
-            <div class="msg-bubble" :class="{ error: m.error, streaming: m.streaming, stopped: m.stopped }">
-              <div v-if="m.role === 'assistant'" class="md" v-html="renderMarkdown(m.content)"></div>
-              <div v-else class="msg-plain" v-html="renderPlain(m.content)"></div>
-              <span v-if="m.streaming && !m.content" class="typing">正在思考<i></i><i></i><i></i></span>
-            </div>
-            <span v-if="m.role !== 'assistant'" class="msg-ava user" :title="userAccount" aria-hidden="true">{{ userInitial }}</span>
+      <div v-if="optionsReady" class="my-chat-tools">
+        <div ref="engineWrap" class="my-sel">
+          <button type="button" class="my-sel-btn" :class="{ open: menu === 'engine', locked: engineLocked }"
+                  :disabled="engineLocked"
+                  :title="engineLocked ? '本会话的引擎已锁定，要换引擎请新建会话' : '选择 Agent 引擎'"
+                  @click="toggleMenu('engine')">
+            <Icon name="bolt" :size="13"/>
+            <span class="truncate">{{ engineName }}</span>
+            <Icon name="down" :size="12" class="my-sel-caret"/>
+          </button>
+          <div v-if="menu === 'engine'" class="my-sel-menu"
+               :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px', width: menuPos.width + 'px' }">
+            <button v-for="e in options.engines" :key="e.id" type="button" :class="{ on: e.id === engine }" @click="pickEngine(e.id)">
+              <span class="my-sel-name truncate">{{ e.name }}</span>
+              <Icon v-if="e.id === engine" name="check" :size="13"/>
+            </button>
+            <p v-if="engineLocked" class="dim small my-sel-tip">本会话的引擎已锁定，要换请新建会话</p>
           </div>
-          <div v-if="statusText" class="chat-status dim small">{{ statusText }}</div>
         </div>
+
+        <div ref="modelWrap" class="my-sel">
+          <button type="button" class="my-sel-btn" :class="{ open: menu === 'model' }"
+                  :disabled="!options.models.length" :title="modelTitle" @click="toggleMenu('model')">
+            <Icon name="cpu" :size="13"/>
+            <span class="truncate">{{ modelLabel || '默认模型' }}</span>
+            <Icon name="down" :size="12" class="my-sel-caret"/>
+          </button>
+          <div v-if="menu === 'model'" class="my-sel-menu"
+               :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px', width: menuPos.width + 'px' }">
+            <button v-for="m in options.models" :key="m.model" type="button" :class="{ on: m.model === model }" :title="m.model" @click="pickModel(m.model)">
+              <span class="my-sel-name truncate">{{ m.name }}<span v-if="m.isDefault" class="dim"> · 默认</span></span>
+              <Icon v-if="m.model === model" name="check" :size="13"/>
+            </button>
+          </div>
+        </div>
+
+        <span v-if="statusText" class="dim small truncate my-chat-status">{{ statusText }}</span>
       </div>
 
-      <footer class="chat-composer">
-        <div class="composer-inner">
-          <div class="composer-box">
-            <textarea ref="textarea" v-model="input" class="chat-input" rows="1"
-                      placeholder="发消息…" enterkeyhint="send" @keydown="onKeydown"></textarea>
-            <button v-if="streaming" class="hbtn danger stop-btn" @click="stop" title="停止生成">
-              <Icon name="stop" :size="13"/>停止
-            </button>
-            <button v-else class="hbtn primary send-btn" :disabled="!input.trim()" @click="send" title="发送">
-              <Icon name="send" :size="15"/>
-            </button>
+      <div class="my-chat-body">
+        <div v-if="loading" class="my-chat-loading dim small">正在加载会话…</div>
+        <template v-else>
+          <div v-if="errorMsg" class="my-banner bad chat-banner">
+            <Icon name="warn" :size="15"/><span>{{ errorMsg }}</span>
+            <button class="hbtn ghost xs" @click="loadHistory">重试</button>
           </div>
-          <p class="dim small composer-hint">Enter 发送，Shift+Enter 换行</p>
-        </div>
-      </footer>
+          <ChatContainer
+            :messages="messages"
+            :generating="streaming"
+            theme="dark"
+            :show-avatar="true"
+            :assistant-avatar="assistantAvatar"
+            :user-avatar="userAvatar"
+            :model="modelLabel"
+            :assistant-name="modelLabel || 'AI 助手'"
+            :upload-config="{ enabled: false }"
+            :welcome-title="sessionId ? '这个会话还没有消息' : '开始新会话'"
+            :welcome-description="sessionId ? '直接输入消息发送，设备端会继续对话' : '输入消息发送即可；上方可选择 Agent 引擎与模型'"
+            placeholder="发消息…"
+            @send="onSend"
+            @stop="stop"
+          />
+        </template>
+      </div>
     </div>
   `,
 })

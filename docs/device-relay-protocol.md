@@ -240,6 +240,7 @@ Hub 会用非空字段更新设备展示信息（`name` 会被设备上报的名
 | --- | --- | --- |
 | GET | `/api/user/devices/:id/projects` | `projects.list`，params `{}` |
 | GET | `/api/user/devices/:id/sessions?project=&q=&limit=` | `sessions.list` |
+| GET | `/api/user/devices/:id/agent-options` | `agent.options`：`{ engines: [{ id, name }], models: [{ model, name, isDefault }] }` |
 | GET | `/api/user/devices/:id/sessions/:sessionId` | `sessions.get` |
 | DELETE | `/api/user/devices/:id/sessions/:sessionId` | `sessions.delete` |
 | PUT | `/api/user/devices/:id/sessions/:sessionId` | `sessions.update`，body 整体（或 `{patch:{...}}`）作为 `patch` |
@@ -262,7 +263,7 @@ Hub 会用非空字段更新设备展示信息（`name` 会被设备上报的名
 
 ### 4.2 聊天 SSE 格式（`POST /api/user/devices/:id/chat`）
 
-- 请求体：`{ sessionId?, projectPath?, text, ... }`；成功返回 `Content-Type: text/event-stream; charset=utf-8` 并带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`（nginx 不缓冲）。
+- 请求体：`{ sessionId?, projectPath?, text, engine?, model?, ... }`（`engine` 只在新建会话时生效；`model` 是设备端 `agent.options.models` 里的 `model` 值）；成功返回 `Content-Type: text/event-stream; charset=utf-8` 并带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`（nginx 不缓冲）。
 - 若设备不在线，在建立 SSE 之前直接返回 `503 application/json { "message": "设备不在线" }`。
 - 流内每个事件是一行 `data: <JSON>\n\n`，按顺序：
   1. 设备发来的每个 `stream.event` 原样输出：`data: {"type":"delta","text":"地球"}\n\n`
