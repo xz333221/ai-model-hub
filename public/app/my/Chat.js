@@ -315,12 +315,16 @@ export const ChatView = defineComponent({
             body: currentSessionId.value ? { sessionId: currentSessionId.value } : {},
           }).catch(() => {})
         } else {
+          // 老版本设备端不认识 attachments：只发图的消息会被它按「消息内容不能为空」拦下，
+          // 这句报错对用户毫无意义，换成能看懂的提示
+          const oldDevice = atts.length > 0 && /消息内容不能为空/.test(String(e.message || ''))
+          const msg = oldDevice ? '设备端的 g ai 版本过旧，还不支持图片，请升级后再发（也可以先补一句文字）' : e.message
           if (m && !m.content) {
             m.status = 'error'
-            m.error = e.message
-            m.content = e.status === 503 ? '设备不在线，请确认电脑上的 g ai 已连接。' : `生成失败：${e.message}`
+            m.error = msg
+            m.content = e.status === 503 ? '设备不在线，请确认电脑上的 g ai 已连接。' : `生成失败：${msg}`
           } else {
-            toast(e.message, 'bad')
+            toast(msg, 'bad')
           }
         }
       } finally {
