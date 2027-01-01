@@ -57,7 +57,9 @@ export function createApp(options = {}) {
       "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self'")
     next()
   })
-  app.use(express.json({ limit: options.bodyLimit || '8mb' }))
+  // 上限给到 40mb：/my 的聊天可以把图片（base64 dataURL）随消息一起发上来，
+  // 单图压到 ~1MB 上下、最多 6 张也还在 10mb 量级，8mb 太紧。
+  app.use(express.json({ limit: options.bodyLimit || '40mb' }))
 
   const now = () => new Date().toISOString()
 

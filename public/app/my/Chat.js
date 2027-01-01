@@ -15,6 +15,66 @@ function userAvatarOf(initial) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 
+// ── 图片附件 ──
+// 只收图片：相机/相册里的原图常有 3~8MB，直接转 base64 会让一次请求上到十几 MB，
+// 既拖慢手机上传，也会撞上 Hub 的 body 上限。所以先在浏览器里把最长边压到 1600px
+// 的 webp（压不动 / 压完更大就原样用），再转 dataURL 交给设备端。
+const MAX_UPLOAD_COUNT = 4
+const SHRINK_EDGE = 1600
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error || new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function shrinkImage(file) {
+  try {
+    if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return ''
+    const bitmap = await createImageBitmap(file)
+    const w0 = bitmap.width || 0
+    const h0 = bitmap.height || 0
+    if (!w0 || !h0) { bitmap.close?.(); return '' }
+    const scale = Math.min(1, SHRINK_EDGE / Math.max(w0, h0))
+    // 本来就小：不值得再编码一次（重编码只会更糊）
+    if (scale === 1 && file.size <= 1.2 * 1024 * 1024) { bitmap.close?.(); return '' }
+    const w = Math.max(1, Math.round(w0 * scale))
+    const h = Math.max(1, Math.round(h0 * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h)
+    bitmap.close?.()
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.9))
+    if (!blob || blob.size >= file.size) return ''
+    return await fileToDataUrl(blob)
+  } catch {
+    return ''
+  }
+}
+
+// ChatContainer 的 send 事件里 files 是 [{ id, file, preview? }] → 统一成 { name, type, size, dataUrl }
+async function toImageAttachments(files) {
+  const out = []
+  for (const item of Array.isArray(files) ? files : []) {
+    if (out.length >= MAX_UPLOAD_COUNT) break
+    const file = item?.file || item
+    if (!file || !String(file.type || '').startsWith('image/')) continue
+    const dataUrl = (await shrinkImage(file)) || (await fileToDataUrl(file).catch(() => ''))
+    if (!/^data:image\/[\w.+-]+;base64,/.test(dataUrl)) continue
+    out.push({
+      name: String(file.name || `image-${out.length + 1}`),
+      type: file.type || '',
+      size: Number(file.size) || 0,
+      dataUrl,
+    })
+  }
+  return out
+}
+
 export const ChatView = defineComponent({
   name: 'ChatView',
   components: { Icon, ChatContainer },
@@ -119,6 +179,8 @@ export const ChatView = defineComponent({
           role: m.role === 'user' ? 'user' : 'assistant',
           content: String(m.content ?? ''),
           status: 'done',
+          // 设备端把用户消息里的 image_url 部件还原成附件（preview 是 dataURL），历史里也能看到当时发的图
+          ...(Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {}),
         }))
       } catch (e) {
         if (e.status === 503) errorMsg.value = '设备不在线，请确认电脑上的 g ai 已启动并已连接。'
@@ -167,11 +229,26 @@ export const ChatView = defineComponent({
       }
     }
 
-    async function send(text) {
+    async function send(text, attachments = []) {
       const t = String(text || '').trim()
-      if (!t || streaming.value) return
+      const atts = Array.isArray(attachments) ? attachments : []
+      if ((!t && !atts.length) || streaming.value) return
       errorMsg.value = ''
-      messages.value.push({ id: genId('u'), role: 'user', content: t, status: 'done' })
+      messages.value.push({
+        id: genId('u'),
+        role: 'user',
+        content: t,
+        status: 'done',
+        ...(atts.length ? {
+          attachments: atts.map((a, i) => ({
+            id: genId('att') + '-' + i,
+            name: a.name || 'image',
+            size: a.size || 0,
+            type: a.type || 'image/*',
+            preview: a.dataUrl,
+          })),
+        } : {}),
+      })
       const idx = messages.value.length
       messages.value.push({ id: genId('a'), role: 'assistant', content: '', status: 'streaming' })
       streaming.value = true
@@ -180,6 +257,8 @@ export const ChatView = defineComponent({
       const ac = new AbortController()
       controller = ac
       const body = { text: t }
+      // 图片附件：设备端会把它转成本机 /api/agent/chat 的 images[]（多模态），非图片转 attachments[]
+      if (atts.length) body.attachments = atts.map(a => ({ name: a.name, type: a.type, dataUrl: a.dataUrl }))
       if (currentSessionId.value) body.sessionId = currentSessionId.value
       else {
         if (props.projectPath) body.projectPath = props.projectPath
@@ -256,9 +335,12 @@ export const ChatView = defineComponent({
       }
     }
 
-    function onSend(payload) {
-      const text = typeof payload === 'string' ? payload : payload?.text
-      send(text)
+    async function onSend(payload) {
+      const text = typeof payload === 'string' ? payload : String(payload?.text || '')
+      const files = typeof payload === 'string' ? [] : payload?.files
+      const attachments = await toImageAttachments(files)
+      if (files && files.length && !attachments.length) toast('图片读不出来，换一张试试', 'bad')
+      await send(text, attachments)
     }
 
     function stop() {
@@ -282,7 +364,11 @@ export const ChatView = defineComponent({
       try { controller?.abort() } catch { /* ignore */ }
     })
 
+    // 只放图片：设备端会把图片当多模态发回模型（非图片附件暂不走这条链路）
+    const uploadConfig = { enabled: true, accept: 'image/*', maxCount: MAX_UPLOAD_COUNT, maxSize: 8 * 1024 * 1024, multiple: true }
+
     return {
+      uploadConfig,
       messages, currentSessionId, chatTitle, loading, streaming, statusText, errorMsg,
       userAccount, userInitial, assistantAvatar, userAvatar,
       options, optionsReady, engine, model, engineLocked, engineName, modelLabel, modelTitle,
@@ -356,9 +442,9 @@ export const ChatView = defineComponent({
             :user-avatar="userAvatar"
             :model="modelLabel"
             :assistant-name="modelLabel || 'AI 助手'"
-            :upload-config="{ enabled: false }"
+            :upload-config="uploadConfig"
             :welcome-title="sessionId ? '这个会话还没有消息' : '开始新会话'"
-            :welcome-description="sessionId ? '直接输入消息发送，设备端会继续对话' : '输入消息发送即可；上方可选择 Agent 引擎与模型'"
+            :welcome-description="sessionId ? '输入消息发送，也可以带上图片；设备端会继续对话' : '输入消息发送，也可以带上图片；上方可选择 Agent 引擎与模型'"
             placeholder="发消息…"
             @send="onSend"
             @stop="stop"

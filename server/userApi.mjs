@@ -8,6 +8,32 @@ import { BIND_CODE_TTL } from './userStore.mjs'
 const COOKIE_NAME = 'hub_user_token'
 const USER_SESSION_MAX_AGE_SEC = 30 * 24 * 3600
 
+// 聊天附件（图片）：网页端把选中的图片压成 dataURL 随 /chat 传上来，Hub 只做白名单校验
+// 后原样透传给设备端（设备端再转成本机 /api/agent/chat 的 images[]）。这里再卡一遍数量与总量 ——
+// 前端的限制不可信，而且 base64 比原图大 1.37 倍，超了宁可报错也别把请求丢给设备。
+const MAX_CHAT_ATTACHMENTS = 6
+const MAX_CHAT_ATTACHMENT_CHARS = 24 * 1024 * 1024 // dataURL 字符串总长上限（约 18MB 原图）
+const DATA_URL_RE = /^data:[\w.+-]+\/[\w.+-]+;base64,/i
+
+function normalizeChatAttachments(raw) {
+  const list = []
+  let total = 0
+  let overflow = false
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (list.length >= MAX_CHAT_ATTACHMENTS) { overflow = true; break }
+    const dataUrl = typeof item?.dataUrl === 'string' ? item.dataUrl : ''
+    if (!DATA_URL_RE.test(dataUrl)) continue
+    total += dataUrl.length
+    if (total > MAX_CHAT_ATTACHMENT_CHARS) { overflow = true; break }
+    list.push({
+      name: String(item?.name || 'file').slice(0, 120),
+      type: String(item?.type || '').slice(0, 80),
+      dataUrl,
+    })
+  }
+  return { list, overflow }
+}
+
 function parseCookies(header) {
   const out = {}
   for (const part of String(header || '').split(';')) {
@@ -240,10 +266,15 @@ export function createUserApi({ userStore, relay, options = {} }) {
     const device = ownedDevice(req, res)
     if (!device) return
     const text = String(req.body?.text ?? '').trim()
-    if (!text) return res.status(400).json({ message: '消息内容不能为空' })
+    // 图片消息可以不写文字（只发一张图），文字消息照旧必须有内容
+    const { list: attachments, overflow } = normalizeChatAttachments(req.body?.attachments)
+    if (overflow) return res.status(413).json({ message: `附件太大或太多（最多 ${MAX_CHAT_ATTACHMENTS} 张，合计约 18MB），请压缩后再发` })
+    if (!text && !attachments.length) return res.status(400).json({ message: '消息内容不能为空' })
     if (!relay.isOnline(device.id)) return res.status(503).json({ message: '设备不在线' })
 
     const params = { ...(req.body || {}), text }
+    if (attachments.length) params.attachments = attachments
+    else delete params.attachments
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
     res.setHeader('Cache-Control', 'no-cache, no-transform')

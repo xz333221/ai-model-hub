@@ -181,6 +181,8 @@ Hub 会用非空字段更新设备展示信息（`name` 会被设备上报的名
   }
   ```
 - `role` 取 `user` / `assistant` / `system`；`content` 为 Markdown 文本（可含代码块）。会话不存在时 `ok:false, error.status=404`。
+- 带图片的消息额外有 `attachments`（可选）：`[{ "id", "name", "size", "type", "preview" }]`，`preview` 是图片的
+  dataURL（设备端从会话记录里的 `image_url` 部件还原）。只发图没写字的用户消息 `content` 为空串，但会带上 `attachments`。
 
 ### 3.5 `sessions.delete`
 
@@ -199,12 +201,20 @@ Hub 会用非空字段更新设备展示信息（`name` 会被设备上报的名
   {
     "sessionId": "sess-001",          // 可选：不传表示新建会话
     "projectPath": "/home/me/work/demo", // 新建会话时的目标项目；已有会话可省略
-    "text": "继续说说步骤 2",           // 必填，用户输入
-    "attachments": [],                 // 可选，预留
-    "model": "..."                     // 可选，预留
+    "text": "继续说说步骤 2",           // 必填；带 attachments 时可以为空串（只发图片）
+    "attachments": [                   // 可选：随消息上传的附件
+      { "name": "截图.png", "type": "image/png", "dataUrl": "data:image/png;base64,iVBOR..." }
+    ],
+    "engine": "gai",                   // 可选：Agent 引擎（只在新建会话时生效）
+    "model": "deepseek-v4.1-flash"     // 可选：设备端 agent.options.models 里的 model
   }
   ```
 - 行为：设备端把用户消息写入会话并驱动本机 AI 生成回复；生成过程中通过 `stream` 推事件，最后用 `res` 结束。
+- `attachments`：**图片走多模态** —— `dataUrl` 以 `data:image/…;base64,` 开头的项由设备端原样塞进本机
+  `/api/agent/chat` 的 `images[]`，模型直接"看"；其它 `data:<mime>;base64,<payload>` 的项落盘后只把
+  绝对路径写进本轮 system 提示（模型需要时用工具自己读）。不是 base64 dataURL 的项直接忽略。
+  上限：单轮最多 10 个附件、dataURL 总长 30MB（Hub 侧再限 6 张 / 24MB，超了返回 413）。
+  老版本设备端不认识这个字段（会忽略），这时图片不会进模型上下文。
 - 建议的流式事件（`event`）：
   ```json
   { "type": "delta", "text": "地球" }                         // 增量文本，前端追加到当前助手气泡

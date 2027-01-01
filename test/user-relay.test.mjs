@@ -309,6 +309,48 @@ test('绑定码一次性、设备列表、改名、解绑与归属隔离', async
   }
 })
 
+test('聊天附件：/my 传 images dataURL → 设备端收到 attachments；纯图片消息放行，超限 413', async () => {
+  const h = await startHub()
+  try {
+    const { user, deviceId, deviceToken } = await setupUserAndDevice(h)
+    const mock = connectMockDevice(h.wsBase, deviceToken)
+    await mock.opened
+    await waitFor(async () => (await api(h.base, '/api/user/devices', { token: user.token })).data.devices[0].online === true)
+
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    const chat = body => fetch(`${h.base}/api/user/devices/${deviceId}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify(body),
+    })
+
+    // 只发图不写字：不再被「消息内容不能为空」拦下，附件原样透传给设备端
+    const onlyImage = await chat({ projectPath: '/work/demo', text: '', attachments: [{ name: 'a.png', type: 'image/png', dataUrl: png }] })
+    assert.equal(onlyImage.status, 200)
+    await onlyImage.text()
+    const sent = mock.requests.at(-1)
+    assert.equal(sent.method, 'chat')
+    assert.equal(sent.params.text, '')
+    assert.deepEqual(sent.params.attachments, [{ name: 'a.png', type: 'image/png', dataUrl: png }])
+
+    // 既没文字也没合法附件：照旧 400（非法 dataUrl 被丢掉）
+    const empty = await chat({ text: '  ', attachments: [{ name: 'x', dataUrl: 'not-a-data-url' }] })
+    assert.equal(empty.status, 400)
+    assert.equal((await empty.json()).message, '消息内容不能为空')
+
+    // 数量超限：413，请求不会打到设备端
+    const before = mock.requests.length
+    const tooMany = await chat({ text: '看图', attachments: Array.from({ length: 7 }, (_, i) => ({ name: `${i}.png`, type: 'image/png', dataUrl: png })) })
+    assert.equal(tooMany.status, 413)
+    assert.match((await tooMany.json()).message, /附件太大或太多/)
+    assert.equal(mock.requests.length, before)
+
+    mock.close()
+  } finally {
+    await stopHub(h)
+  }
+})
+
 // ───────────────────────── 3. WS 中继与转发 ─────────────────────────
 
 async function setupUserAndDevice(h, account = 'alice') {
